@@ -1230,7 +1230,9 @@ mod tests {
     impl Write for PausedReplyWriter {
         fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
             self.entered.send(bytes.to_vec()).unwrap();
-            self.release.recv().unwrap();
+            self.release
+                .recv_timeout(Duration::from_secs(5))
+                .expect("test reply writer was not released");
             // Leave a byte pending so Pty::write observes cancellation after release.
             Ok(bytes.len().saturating_sub(1).max(1))
         }
@@ -1301,7 +1303,8 @@ mod tests {
         let session = reply_session();
         let (entered_tx, entered_rx) = mpsc::channel();
         let (release_tx, release_rx) = mpsc::channel();
-        session.pty.replace_test_writer(Box::new(PausedReplyWriter {
+        // Dropping the native writer sends EOF and can end the child before kill.
+        let native_writer = session.pty.replace_test_writer(Box::new(PausedReplyWriter {
             entered: entered_tx,
             release: release_rx,
         }));
@@ -1309,6 +1312,7 @@ mod tests {
         let resizing = session.clone();
         let resizing = std::thread::spawn(move || resizing.resize(90, 25));
         entered_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert!(session.pty.try_wait().unwrap().is_none());
         let closing = session.clone();
         let closing = std::thread::spawn(move || closing.kill());
         let deadline = Instant::now() + Duration::from_secs(2);
@@ -1321,6 +1325,7 @@ mod tests {
         let result = resizing.join().unwrap();
         let mut session = Arc::try_unwrap(session).ok().unwrap();
         session.reader.take().unwrap().join().unwrap();
+        drop(native_writer);
         assert!(
             exited,
             "close waited for the reply writer before killing the child"
