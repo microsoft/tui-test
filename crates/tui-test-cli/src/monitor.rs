@@ -143,11 +143,12 @@ fn content(out: &mut String, f: &Frame, inner_w: usize, inner_h: usize) {
                 last = Some(style);
             }
             // The grid already includes the columns skipped by a stored tab.
-            out.push_str(if cell.ch.as_str() == "\t" {
-                " "
+            if let Some(suffix) = cell.ch.strip_prefix('\t') {
+                out.push(' ');
+                out.push_str(suffix);
             } else {
-                cell.ch.as_str()
-            });
+                out.push_str(&cell.ch);
+            }
         }
         out.push_str(ansi::RESET);
         out.push_str(ansi::BORDER);
@@ -1002,7 +1003,11 @@ mod tests {
                 b"a\x1b[2Ib",
                 b"\x1b[3g\x1b[6G\x1bH\x1b[12G\x1bH\ra\tb\tc",
                 b"\x1b[3g\x1b[6G\x1bH\x1b[12G\x1bH\ra\x1b[2Ib",
-            ] {
+            ]
+            .into_iter()
+            // Alacritty retains the tab and combining mark in the same cell.
+            .chain((backend == Backend::Alacritty).then_some("\t\x1b[2G\u{301}X".as_bytes()))
+            {
                 let mut source = backend.build(32, 2, &Profile::default()).unwrap();
                 source.process(input);
                 let frame = Frame {
@@ -1030,11 +1035,7 @@ mod tests {
                     assert_eq!(rows[y + 1][0].ch, "│", "{backend:?}: {input:?}");
                     assert_eq!(rows[y + 1][33].ch, "│", "{backend:?}: {input:?}");
                     for (x, cell) in row.iter().enumerate() {
-                        let expected = if cell.ch == "\t" {
-                            " "
-                        } else {
-                            cell.ch.as_str()
-                        };
+                        let expected = cell.ch.replacen('\t', " ", 1);
                         let actual = &rows[y + 1][x + 1];
                         assert_eq!(actual.ch, expected, "{backend:?}: {input:?}, ({x}, {y})");
                         assert!(
