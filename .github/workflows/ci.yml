@@ -48,7 +48,7 @@ jobs:
         with:
           python-version: "3.11"
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
           cache: npm
@@ -127,7 +127,7 @@ jobs:
           CGO_ENABLED=0 go test ./...
           CGO_ENABLED=1 go test -race ./...
 
-      - uses: taiki-e/install-action@893d6ee8d714b6c7dfe2bcd94e5759e9a7958a7e # v2.90.10
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         if: runner.os == 'Linux'
         with:
           tool: cargo-zigbuild
@@ -252,7 +252,7 @@ jobs:
         with:
           python-version: ${{ matrix.version }}
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: matrix.runtime == 'node'
         with:
           node-version: ${{ matrix.version }}
