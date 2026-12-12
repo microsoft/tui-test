@@ -44,6 +44,16 @@ await terminal
   .click();
 ```
 
+```go
+if err := terminal.
+    GetByText("Settings", tuitest.TextSelectorOptions{}).
+    GetByText("Save", tuitest.TextSelectorOptions{Direction: tuitest.After}).
+    Unique().
+    Click(tuitest.LocatorClickOptions{}); err != nil {
+    t.Fatal(err)
+}
+```
+
 ## Wait for loading
 
 ```python
@@ -51,6 +61,20 @@ loading = terminal.get_by_text("Loading")
 await loading.wait()
 await loading.wait(state="hidden")
 await terminal.get_by_text("Ready").expect()
+```
+
+```go
+loading := terminal.GetByText("Loading", tuitest.TextSelectorOptions{})
+if err := loading.Wait(tuitest.LocatorWaitOptions{}); err != nil {
+    t.Fatal(err)
+}
+if err := loading.Wait(tuitest.LocatorWaitOptions{State: tuitest.Hidden}); err != nil {
+    t.Fatal(err)
+}
+if err := terminal.GetByText("Ready", tuitest.TextSelectorOptions{}).
+    Expect(tuitest.LocatorExpectOptions{}); err != nil {
+    t.Fatal(err)
+}
 ```
 
 ## Click with modifiers
@@ -67,6 +91,15 @@ await terminal.get_by_text("Open").click(button="right", ctrl=True)
 await terminal.getByText("Open").click({ button: "right", ctrl: true });
 ```
 
+```go
+if err := terminal.GetByText("Open", tuitest.TextSelectorOptions{}).
+    Click(tuitest.LocatorClickOptions{
+        MouseButtonOptions: tuitest.MouseButtonOptions{Button: tuitest.Right, Ctrl: true},
+    }); err != nil {
+    t.Fatal(err)
+}
+```
+
 ## Wait for clipboard
 
 ```python
@@ -75,6 +108,14 @@ await terminal.wait_clipboard("copied")
 
 ```js
 await terminal.waitClipboard(/copied/i);
+```
+
+```go
+if err := terminal.WaitClipboard(tuitest.ClipboardWaitOptions{
+    Text: tuitest.Ptr("copied"),
+}); err != nil {
+    t.Fatal(err)
+}
 ```
 
 ## Keep failure artifacts
@@ -105,6 +146,20 @@ const terminal = new TuiTest("test", {
   },
   trace: { mode: "on-failure", directory: "artifacts/traces" },
 });
+```
+
+```go
+terminal := tuitesttest.New(t, tuitesttest.Options{
+    Program: "my-app",
+    Client: tuitest.ClientOptions{
+        Artifacts: &tuitest.ArtifactOptions{
+            Dir: "artifacts/failures",
+            OnFailure: tuitest.ArtifactAll,
+            IncludeRecording: true,
+        },
+        Trace: &tuitest.TraceOptions{Mode: tuitest.TraceOnFailure, Directory: "artifacts/traces"},
+    },
+})
 ```
 
 Users can open `failure.html` to view the failure. Agents should read `failure.md`, `failure.json`, and `timeline.json` instead.
