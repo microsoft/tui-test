@@ -399,6 +399,22 @@ fn normalized_path(path: &Path) -> String {
     }
 }
 
+#[test]
+fn bash_tracks_output_with_extra_prompt_hooks() {
+    if !available(Shell::Bash) {
+        return;
+    }
+    let directory = TestDirectory::new(Shell::Bash);
+    std::fs::write(
+        directory.0.join(".bash_profile"),
+        "PROMPT_COMMAND=('' ':')\n",
+    )
+    .unwrap();
+    let mut session = TestShell::start(Shell::Bash, &directory.0, &directory.0);
+    session.run("echo hello; false", 1);
+    assert_eq!(session.tracker.last_output(), Some("hello"));
+}
+
 #[cfg(windows)]
 #[test]
 fn conpty_powershell_captures_output_through_the_last_character() {

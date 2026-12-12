@@ -30,13 +30,18 @@ __su_cwd() {
     builtin printf '\033]7;file://%s%s\007' "${HOSTNAME:-}" "$encoded"
 }
 
-__su_preexec_invoke() {
-    [ -n "$COMP_LINE" ] && return
-    [ -z "$__su_preexec_armed" ] && return
-    __su_preexec_armed=
-    __su_osc "C"
-}
-trap '__su_preexec_invoke' DEBUG
+if (( BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 4) )); then
+    # PS0 runs before the submitted command, never before another PROMPT_COMMAND hook.
+    PS0="${PS0-}"$'\033]133;C\007'
+else
+    __su_preexec_invoke() {
+        [ -n "$COMP_LINE" ] && return
+        [ -z "$__su_preexec_armed" ] && return
+        __su_preexec_armed=
+        __su_osc "C"
+    }
+    trap '__su_preexec_invoke' DEBUG
+fi
 
 __su_precmd() {
     local ec=$?
