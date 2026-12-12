@@ -7,9 +7,13 @@ use tui_test::{
 };
 
 const FIXTURE: &str = "TUI_TEST_TRANSPORT_FIXTURE";
+// ConPTY emits a primary DA request of its own before the child starts.
+const SECONDARY_DA: &str = "\x1b[>c";
+const INPUT_END: char = if cfg!(windows) { '\r' } else { '\n' };
+const RAW_LIMIT: usize = 128;
 const QUERIES: &[&str] = &[
     "\x1b[?u",
-    "\x1b[c",
+    SECONDARY_DA,
     "\x1b[16t",
     "\x1b[14t",
     "\x1b]10;?\x07",
@@ -22,11 +26,63 @@ fn emit(bytes: &[u8]) {
     stdout.flush().unwrap();
 }
 
+fn read_input(input: &mut impl BufRead) -> String {
+    let mut line = Vec::new();
+    input.read_until(INPUT_END as u8, &mut line).unwrap();
+    String::from_utf8(line).unwrap()
+}
+
+#[cfg(unix)]
+fn configure_console() {
+    use std::os::fd::AsRawFd;
+
+    let fd = std::io::stdin().as_raw_fd();
+    let mut mode = std::mem::MaybeUninit::<libc::termios>::uninit();
+    // Echo can insert reply text between fragments of a terminal query.
+    unsafe {
+        assert_eq!(libc::tcgetattr(fd, mode.as_mut_ptr()), 0);
+        let mut mode = mode.assume_init();
+        mode.c_lflag &= !(libc::ECHO | libc::ECHONL);
+        assert_eq!(libc::tcsetattr(fd, libc::TCSANOW, &mode), 0);
+    }
+}
+
+#[cfg(windows)]
+fn configure_console() {
+    use windows_sys::Win32::System::Console::{
+        GetStdHandle, SetConsoleMode, DISABLE_NEWLINE_AUTO_RETURN, ENABLE_PROCESSED_OUTPUT,
+        ENABLE_VIRTUAL_TERMINAL_INPUT, ENABLE_VIRTUAL_TERMINAL_PROCESSING,
+        ENABLE_WRAP_AT_EOL_OUTPUT, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
+    };
+
+    // Line mode edits terminal replies and treats CR, not LF, as Enter.
+    unsafe {
+        assert_ne!(
+            SetConsoleMode(
+                GetStdHandle(STD_INPUT_HANDLE),
+                ENABLE_VIRTUAL_TERMINAL_INPUT
+            ),
+            0
+        );
+        assert_ne!(
+            SetConsoleMode(
+                GetStdHandle(STD_OUTPUT_HANDLE),
+                ENABLE_PROCESSED_OUTPUT
+                    | ENABLE_WRAP_AT_EOL_OUTPUT
+                    | ENABLE_VIRTUAL_TERMINAL_PROCESSING
+                    | DISABLE_NEWLINE_AUTO_RETURN,
+            ),
+            0
+        );
+    }
+}
+
 #[test]
 fn child_fixture() {
     let Ok(mode) = std::env::var(FIXTURE) else {
         return;
     };
+    configure_console();
     let mut input = std::io::stdin().lock();
     if mode == "queries" {
         emit(b"before");
@@ -38,23 +94,18 @@ fn child_fixture() {
         }
         emit(b"after");
         for index in 0..QUERIES.len() {
-            let mut line = String::new();
-            input.read_line(&mut line).unwrap();
-            assert_eq!(line, format!("reply-{index}\n"));
+            assert_eq!(read_input(&mut input), format!("reply-{index}{INPUT_END}"));
         }
         emit(QUERIES[0].as_bytes());
-        let mut line = String::new();
-        input.read_line(&mut line).unwrap();
-        assert_eq!(line, "manual\n");
+        emit(b"\r\nmanual-ready\r\n");
+        assert_eq!(read_input(&mut input), format!("manual{INPUT_END}"));
         emit(QUERIES[0].as_bytes());
-        line.clear();
-        input.read_line(&mut line).unwrap();
-        assert_eq!(line, "manual-again\n");
+        emit(b"\r\nrepeat-ready\r\n");
+        assert_eq!(read_input(&mut input), format!("manual-again{INPUT_END}"));
         emit(b"\r\ntransport-confirmed\r\n");
     } else if mode == "sync" {
         emit(b"committed\x1b[?2026hpartial-frame");
-        let mut line = String::new();
-        input.read_line(&mut line).unwrap();
+        read_input(&mut input);
         emit(b"\x1b[?2026l\r\nframe-confirmed\r\n");
     } else if mode == "env" {
         assert!(std::env::var_os("PATH").is_none());
@@ -72,8 +123,7 @@ fn child_fixture() {
                 (20, 4, 160, 64)
             );
             emit(b"spawn-size-confirmed");
-            let mut line = String::new();
-            input.read_line(&mut line).unwrap();
+            read_input(&mut input);
             assert_eq!(
                 unsafe { libc::ioctl(std::io::stdout().as_raw_fd(), libc::TIOCGWINSZ, &mut size) },
                 0
@@ -85,21 +135,28 @@ fn child_fixture() {
         }
         emit(b"\r\nenv-size-confirmed\r\n");
     } else if mode == "raw" {
-        emit(b"\xff\x1b[31mraw-ready");
-        let mut line = String::new();
-        input.read_line(&mut line).unwrap();
+        emit(&b"padding\r\n".repeat(32));
+        #[cfg(unix)]
+        emit(b"\xff");
+        emit(b"\x1b[31mraw-ready");
+        read_input(&mut input);
     } else if mode == "scrollback" {
         emit(b"\r\n");
         for index in 0..12 {
             emit(format!("line{index:02}\r\n").as_bytes());
         }
         emit(b"scrollback-confirmed");
-        let mut line = String::new();
-        input.read_line(&mut line).unwrap();
+        read_input(&mut input);
+    } else if mode == "long-scrollback" {
+        emit(&b"x\r\n".repeat(usize::from(u16::MAX) + 2));
+        emit(b"history-complete");
+        read_input(&mut input);
+    } else if mode == "sync-ris" {
+        emit(b"\x1b[?2026h\x1bcreset-complete");
+        read_input(&mut input);
     } else if mode == "reply-order" {
-        emit(b"\x1b]10;?\x07\x1b[c");
-        let mut line = String::new();
-        input.read_line(&mut line).unwrap();
+        emit(format!("\x1b]10;?\x07{SECONDARY_DA}").as_bytes());
+        let line = read_input(&mut input);
         emit(
             format!(
                 "observed-reply:{}\r\nreply-order-confirmed",
@@ -109,11 +166,9 @@ fn child_fixture() {
         );
     } else if mode == "sync-combined-end" {
         emit(b"\r\nOLD\x1b[?2026hNEW\x1b[?2026;25l");
-        let mut line = String::new();
-        input.read_line(&mut line).unwrap();
+        read_input(&mut input);
         emit(b"\x1b[?2026l\r\nexact-end-confirmed");
-        line.clear();
-        input.read_line(&mut line).unwrap();
+        read_input(&mut input);
     } else {
         panic!("unknown fixture");
     }
@@ -190,9 +245,9 @@ fn literal_queries_suppression_and_observation_work_on_every_backend() {
             .map(|(index, query)| QueryResponse {
                 query: (*query).into(),
                 responses: if index == 0 {
-                    vec!["reply-0\n".into(), "".into()]
+                    vec![format!("reply-0{INPUT_END}"), "".into()]
                 } else {
-                    vec![format!("reply-{index}\n")]
+                    vec![format!("reply-{index}{INPUT_END}")]
                 },
             })
             .collect();
@@ -200,9 +255,16 @@ fn literal_queries_suppression_and_observation_work_on_every_backend() {
         session.run(options.clone()).unwrap();
         let first = wait_raw(&session, b"after");
         assert_eq!(options.terminal, original);
+        wait_raw(&session, b"manual-ready");
         session
             .execute(Operation::Write {
-                data: "manual\nmanual-again\n".into(),
+                data: format!("manual{INPUT_END}"),
+            })
+            .unwrap();
+        wait_raw(&session, b"repeat-ready");
+        session
+            .execute(Operation::Write {
+                data: format!("manual-again{INPUT_END}"),
             })
             .unwrap();
         wait_raw(&session, b"transport-confirmed");
@@ -247,11 +309,11 @@ fn bounded_raw_capture_resets_on_restart_and_reports_loss() {
     for &backend in Backend::ALL {
         let session = Session::new(format!("raw-{}", backend.as_str()));
         let mut run_options = options(backend, "raw");
-        run_options.terminal.raw_output_limit = 16;
+        run_options.terminal.raw_output_limit = RAW_LIMIT;
         session.run(run_options).unwrap();
         let first = wait_raw(&session, b"raw-ready");
         assert!(first.start > 0);
-        assert_eq!(first.data.len(), 16);
+        assert_eq!(first.data.len(), RAW_LIMIT);
         #[cfg(unix)]
         assert!(first.data.windows(6).any(|bytes| bytes == b"\xff\x1b[31m"));
         session
@@ -293,7 +355,7 @@ fn incomplete_synchronized_frames_are_not_observations() {
         assert!(error.message.contains("synchronized output"));
         session
             .execute(Operation::Write {
-                data: "complete\n".into(),
+                data: format!("complete{INPUT_END}"),
             })
             .unwrap();
         wait_raw(&session, b"frame-confirmed");
@@ -385,14 +447,61 @@ fn observation_full_flag_keeps_retained_text_and_cells_together() {
 }
 
 #[test]
+fn full_observation_rejects_unrepresentable_history_rows() {
+    let session = Session::new("observation-history-overflow");
+    let mut options = options(Backend::Alacritty, "long-scrollback");
+    options.cols = 24;
+    options.rows = 3;
+    options.profile.scrollback = usize::from(u16::MAX) + 2;
+    session.run(options).unwrap();
+    let bytes = wait_raw(&session, b"history-complete");
+    let error = session
+        .execute(Operation::Observe {
+            after: bytes.end,
+            full: true,
+        })
+        .map(|_| ())
+        .unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Usage);
+    assert!(error.message.contains("row coordinates"), "{error}");
+    assert!(matches!(
+        session.execute(Operation::Observe {
+            after: bytes.end,
+            full: false,
+        }),
+        Ok(OperationResult::Observation(frame)) if frame.state.text.contains("history-complete")
+    ));
+    session.close().unwrap();
+}
+
+#[test]
+#[cfg(feature = "xtermjs")]
+fn terminal_reset_ends_synchronized_output_in_xtermjs() {
+    let session = Session::new("observation-reset");
+    session.run(options(Backend::Xtermjs, "sync-ris")).unwrap();
+    wait_raw(&session, b"reset-complete");
+    let OperationResult::Observation(frame) = session
+        .execute(Operation::Observe {
+            after: 0,
+            full: false,
+        })
+        .unwrap()
+    else {
+        panic!("unexpected result")
+    };
+    assert!(frame.state.text.contains("reset-complete"));
+    session.close().unwrap();
+}
+
+#[test]
 fn automatic_and_controlled_replies_keep_query_order() {
     let mut failures = Vec::new();
     for &backend in Backend::ALL {
         let session = Session::new(format!("reply-order-{}", backend.as_str()));
         let mut options = options(backend, "reply-order");
         options.terminal.query_responses = vec![QueryResponse {
-            query: "\x1b[c".into(),
-            responses: vec!["DA-SENTINEL\n".into()],
+            query: SECONDARY_DA.into(),
+            responses: vec![format!("DA-SENTINEL{INPUT_END}")],
         }];
         session.run(options).unwrap();
         let bytes = wait_raw(&session, b"reply-order-confirmed");
@@ -409,7 +518,9 @@ fn automatic_and_controlled_replies_keep_query_order() {
             .unwrap()
             + start;
         let reply: String = serde_json::from_slice(&bytes.data[start..end]).unwrap();
-        if !reply.starts_with("\x1b]10;rgb:") || !reply.ends_with("DA-SENTINEL\n") {
+        if !reply.starts_with("\x1b]10;rgb:")
+            || !reply.ends_with(&format!("DA-SENTINEL{INPUT_END}"))
+        {
             failures.push(format!("{backend:?}: {reply:?}"));
         }
         session.close().unwrap();
@@ -443,7 +554,7 @@ fn combined_mode_reset_cannot_publish_an_uncommitted_frame() {
         }
         session
             .execute(Operation::Write {
-                data: "complete\n".into(),
+                data: format!("complete{INPUT_END}"),
             })
             .unwrap();
         wait_raw(&session, b"exact-end-confirmed");

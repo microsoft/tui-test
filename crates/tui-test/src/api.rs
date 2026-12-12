@@ -119,6 +119,7 @@ pub struct RawOutput {
 }
 
 /// A single-lock observation. Incomplete synchronized output frames are errors.
+/// Full observations reject history with rows outside the `Cell::y` range.
 #[derive(Debug, Clone, Serialize)]
 pub struct TerminalObservation {
     pub state: State,

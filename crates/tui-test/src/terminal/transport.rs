@@ -30,6 +30,12 @@ impl SynchronizedOutput {
                     *self.0 = action == 'h';
                 }
             }
+
+            fn esc_dispatch(&mut self, intermediates: &[u8], ignore: bool, byte: u8) {
+                if !ignore && intermediates.is_empty() && byte == b'c' {
+                    *self.0 = false;
+                }
+            }
         }
         self.parser.advance(&mut Modes(&mut self.active), bytes);
     }

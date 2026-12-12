@@ -66,16 +66,14 @@ for (const backend of ["alacritty", "ghostty", "rio", "xtermjs"]) {
         process.stdin.on("data", data => {
           input += data.toString();
           if (!released && !"first-reply".startsWith(input)) {
-            process.stdout.write("UNEXPECTED_REPLY\\n");
-            process.exit(1);
+            process.stdout.write("UNEXPECTED_REPLY\\n", () => process.exit(1));
           }
           if (!released && input.includes("first-reply")) {
             released = true;
             process.stdout.write("SECOND_QUERY\\n\\x1b[?u");
           }
           if (released && input.includes("second-reply")) {
-            process.stdout.write("CONTROLLED_DONE\\n");
-            process.exit(0);
+            process.stdout.write("CONTROLLED_DONE\\n", () => process.exit(0));
           }
         });
         process.stdout.write("\\x1b[?uQUERY_READY\\n");
@@ -105,25 +103,34 @@ for (const backend of ["alacritty", "ghostty", "rio", "xtermjs"]) {
 
   test(`${backend}: bounded raw output reports loss and invalid offsets`, async () => {
     const terminal = TuiTest.ephemeral("raw-retention", { backend });
+    const limit = 128;
     try {
       await terminal.run(process.execPath, runtimeScript(
-        'process.stdout.write("RAW_PREFIX\\x1b[31mRAW_SUFFIX\\x1b[0m")',
-      ), { terminal: { rawOutputLimit: 12 } });
+        'process.stdout.write("padding\\r\\n".repeat(32) + "\\x1b[31mRAW_SUFFIX\\x1b[0m")',
+      ), { terminal: { rawOutputLimit: limit } });
       await terminal.waitExit();
       const output = await terminal.getRawOutput();
       assert.ok(output.start > 0);
-      assert.equal(output.end - output.start, 12);
-      assert.equal(output.data.length, 12);
-      assert.match(new TextDecoder().decode(output.data), /SUFFIX\x1b\[0m$/);
+      assert.equal(output.end - output.start, limit);
+      assert.equal(output.data.length, limit);
+      const text = new TextDecoder().decode(output.data);
+      assert.match(text, /RAW_SUFFIX/);
+      if (process.platform !== "win32") assert.match(text, /\x1b\[31mRAW_SUFFIX\x1b\[0m$/);
+      // ConPTY can re-encode the child's writes. Compare slices of the PTY stream.
+      const tail = await terminal.getRawOutput(output.end - 8);
+      assert.deepEqual(tail.data, output.data.slice(-8));
       await assert.rejects(() => terminal.getRawOutput(output.end + 1), UsageError);
       await terminal.close();
       await terminal.run(process.execPath, runtimeScript('process.stdout.write("NEW")'), {
-        terminal: { rawOutputLimit: 12 },
+        terminal: { rawOutputLimit: 4096 },
       });
       await terminal.waitExit();
       const restarted = await terminal.getRawOutput();
       assert.equal(restarted.start, 0);
-      assert.equal(new TextDecoder().decode(restarted.data), "NEW");
+      const restartedText = new TextDecoder().decode(restarted.data);
+      assert.match(restartedText, /NEW/);
+      assert.doesNotMatch(restartedText, /RAW_SUFFIX/);
+      if (process.platform !== "win32") assert.equal(restartedText, "NEW");
     } finally {
       await terminal.close();
     }

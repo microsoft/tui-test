@@ -2026,6 +2026,11 @@ fn dispatch(
             } else {
                 locked.emu.viewable_rows()
             };
+            if rows.len() > usize::from(u16::MAX) + 1 {
+                return Err(TuiTestError::usage(
+                    "observation history exceeds the range of cell row coordinates",
+                ));
+            }
             let mut state = state_of(session, &locked);
             state.text = text_of(&rows);
             let cells = rows
