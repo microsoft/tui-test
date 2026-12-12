@@ -668,6 +668,45 @@ fn wait_ready_does_not_reuse_a_prompt_while_submitted_input_is_pending() {
 }
 
 #[test]
+fn bash_waits_settle_on_lines_without_a_preexec_marker() {
+    let session = Session::new("bash-skipped-input");
+    session
+        .open(OpenOptions {
+            shell: Some(tui_test::shell::Shell::Bash),
+            ..Default::default()
+        })
+        .unwrap();
+    for (input, output, status) in [
+        ("echo previous; (exit 5)", "previous", 5),
+        ("if )", "", 2),
+        ("# comment", "", 2),
+        ("", "", 2),
+        ("echo next", "next", 0),
+    ] {
+        session
+            .execute(Operation::Submit {
+                data: Some(input.into()),
+            })
+            .unwrap();
+        session
+            .execute(Operation::WaitCommand {
+                timeout_ms: Some(5_000),
+            })
+            .unwrap();
+        wait_ready(&session, 5_000).unwrap();
+        assert!(
+            matches!(session.execute(Operation::GetOutput).unwrap(), OperationResult::Output(Some(s)) if s == output),
+            "{input}"
+        );
+        assert!(
+            matches!(session.execute(Operation::GetExitCode).unwrap(), OperationResult::ExitCode(Some(n)) if n == status),
+            "{input}"
+        );
+    }
+    session.close().unwrap();
+}
+
+#[test]
 fn exit_code_survives_a_start_marker_during_prompt_redraw() {
     let session = Session::new("exit-code-prompt-redraw");
     let mut run = options("commands");

@@ -400,19 +400,80 @@ fn normalized_path(path: &Path) -> String {
 }
 
 #[test]
-fn bash_tracks_output_with_extra_prompt_hooks() {
+fn bash_preserves_prompt_hooks_and_tracks_each_command_once() {
     if !available(Shell::Bash) {
         return;
     }
-    let directory = TestDirectory::new(Shell::Bash);
-    std::fs::write(
-        directory.0.join(".bash_profile"),
-        "PROMPT_COMMAND=('' ':')\n",
-    )
-    .unwrap();
-    let mut session = TestShell::start(Shell::Bash, &directory.0, &directory.0);
-    session.run("echo hello; false", 1);
-    assert_eq!(session.tracker.last_output(), Some("hello"));
+    for (setup, second_status) in [
+        ("PROMPT_COMMAND=$'first_hook\\nsecond_hook # comment'", "23"),
+        (
+            "PROMPT_COMMAND=(first_hook second_hook)",
+            // Before Bash 5.1 only element zero runs.
+            "$((BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] >= 501 ? 7 : -1))",
+        ),
+    ] {
+        let directory = TestDirectory::new(Shell::Bash);
+        std::fs::write(
+            directory.0.join(".bash_profile"),
+            format!(
+                r#"((profile_visits++))
+first_hook() {{ first="$?:${{PIPESTATUS[*]}}"; second=-1; echo hook-output; return 23; }}
+second_hook() {{ second=$?; }}
+{setup}
+expected_second="{second_status}"
+"#
+            ),
+        )
+        .unwrap();
+        let mut session = TestShell::start(Shell::Bash, &directory.0, &directory.0);
+        session.run("source ./shell/shellIntegration.bash", 0);
+        let starts = session.tracker.started_count();
+        let finishes = session.tracker.finished_count();
+        session.run("echo hello; true | (exit 7)", 7);
+        assert_eq!(session.tracker.started_count() - starts, 1, "{setup}");
+        assert_eq!(session.tracker.finished_count() - finishes, 1, "{setup}");
+        assert_eq!(session.tracker.last_output(), Some("hello"), "{setup}");
+        session.run(
+            r#"echo "$first/$profile_visits"; [[ $second == "$expected_second" ]]"#,
+            0,
+        );
+        assert_eq!(session.tracker.last_output(), Some("7:0 7/1"), "{setup}");
+        session.run(
+            r#"unset PROMPT_COMMAND; PROMPT_COMMAND='reinstalled=$?'; source ./shell/shellIntegration.bash"#,
+            0,
+        );
+        session.run("echo replaced; (exit 9)", 9);
+        assert_eq!(session.tracker.last_output(), Some("replaced"), "{setup}");
+        session.run(r#"echo "$reinstalled/$profile_visits""#, 0);
+        assert_eq!(session.tracker.last_output(), Some("9/1"), "{setup}");
+    }
+}
+
+#[test]
+fn bash_reporting_a_failure_does_not_trigger_errexit_or_err_traps() {
+    if !available(Shell::Bash) {
+        return;
+    }
+    for setup in [
+        "unset PROMPT_COMMAND",
+        "PROMPT_COMMAND=:",
+        "PROMPT_COMMAND=(:)",
+    ] {
+        let directory = TestDirectory::new(Shell::Bash);
+        // The systemd PS0 hook depends on the PROMPT_COMMAND we replace here.
+        std::fs::write(
+            directory.0.join(".bash_profile"),
+            format!("unset PS0\n{setup}"),
+        )
+        .unwrap();
+        let mut session = TestShell::start(Shell::Bash, &directory.0, &directory.0);
+        session.run("set -eE; trap 'echo unexpected-err-trap >&2' ERR", 0);
+        let offset = session.bytes.len();
+        session.run("! true", 1);
+        session.run("echo alive", 0);
+        assert_eq!(session.tracker.last_output(), Some("alive"), "{setup}");
+        assert!(!String::from_utf8_lossy(&session.bytes[offset..]).contains("unexpected-err-trap"));
+    }
 }
 
 #[cfg(windows)]
