@@ -53,8 +53,8 @@ tui-test skill --add
 | --- | --- |
 | JavaScript  | `npm install @microsoft/tui-test` |
 | Python | `pip install tui-test` |
-| Rust | `cargo add tui-test-rs@0.1.1` |
-| Go | `go get github.com/microsoft/tui-test/bindings/go@v0.1.1` |
+| Rust | `cargo add tui-test-rs@0.1.2` |
+| Go | `go get github.com/microsoft/tui-test/bindings/go@v0.1.2` |
 
 See the [installation guide](https://tui-test.dev/docs/install/) for runtime requirements and supported platforms.
 
