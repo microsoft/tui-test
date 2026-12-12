@@ -676,13 +676,7 @@ fn bash_waits_settle_on_lines_without_a_preexec_marker() {
             ..Default::default()
         })
         .unwrap();
-    for (input, output, status) in [
-        ("echo previous; (exit 5)", "previous", 5),
-        ("if )", "", 2),
-        ("# comment", "", 2),
-        ("", "", 2),
-        ("echo next", "next", 0),
-    ] {
+    let submit = |input: &str| {
         session
             .execute(Operation::Submit {
                 data: Some(input.into()),
@@ -694,15 +688,27 @@ fn bash_waits_settle_on_lines_without_a_preexec_marker() {
             })
             .unwrap();
         wait_ready(&session, 5_000).unwrap();
-        assert!(
-            matches!(session.execute(Operation::GetOutput).unwrap(), OperationResult::Output(Some(s)) if s == output),
-            "{input}"
-        );
-        assert!(
-            matches!(session.execute(Operation::GetExitCode).unwrap(), OperationResult::ExitCode(Some(n)) if n == status),
-            "{input}"
-        );
+        let OperationResult::Output(Some(output)) = session.execute(Operation::GetOutput).unwrap()
+        else {
+            panic!("missing output for {input:?}");
+        };
+        let OperationResult::ExitCode(Some(status)) =
+            session.execute(Operation::GetExitCode).unwrap()
+        else {
+            panic!("missing exit status for {input:?}");
+        };
+        (output, status)
+    };
+    assert_eq!(submit("echo previous; (exit 5)"), ("previous".into(), 5));
+    let (output, syntax_status) = submit("if )");
+    assert_eq!(output, "");
+    assert_ne!(syntax_status, 0);
+    for input in ["# comment", ""] {
+        assert_eq!(submit(input), (String::new(), syntax_status), "{input:?}");
     }
+    // Interactive Bash 3.2 can report 258 rather than 2. Compare with Bash's
+    // own status before the next command replaces it.
+    assert_eq!(submit(r#"echo "$?""#), (syntax_status.to_string(), 0));
     session.close().unwrap();
 }
 
