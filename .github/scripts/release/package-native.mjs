@@ -11,7 +11,7 @@ export const MAX_MODULE_SIZE = 500 * 1024 * 1024;
 
 export function releaseMetadata(root) {
   const { version, nativeTargets } = JSON.parse(fs.readFileSync(path.join(root, "bindings/js/package.json"), "utf8"));
-  if (!/^\d+\.\d+\.\d+(?:-beta\.\d+)?$/.test(version)) {
+  if (!/^\d+\.\d+\.\d+(?:-(?:beta|nightly)\.\d+)?$/.test(version)) {
     throw new Error(`Unsupported release version: ${version}`);
   }
   const revision = execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim();

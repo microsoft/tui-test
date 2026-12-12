@@ -34,6 +34,12 @@ brew install tui-test
 
 Prebuilt archives for each supported platform are available on [GitHub Releases](https://github.com/microsoft/tui-test/releases).
 
+### Nightly builds
+
+A build starts at midnight Pacific time (PST/PDT) each night. To try the CLI, set `TUI_TEST_VERSION=nightly` before running the installer, or download an archive from the [rolling `nightly` prerelease](https://github.com/microsoft/tui-test/releases/tag/nightly). Nightlies do not change the default installer or Homebrew formula.
+
+For JavaScript, install `@microsoft/tui-test@nightly`. Go accepts the `@nightly` revision as well. The nightly release notes list the exact Python, Rust, and Go versions so you can pin a build.
+
 ### Check the installation
 
 ```sh
