@@ -12,6 +12,7 @@ use crate::api::TuiTestError;
 use crate::shell::Launch;
 
 pub struct Pty {
+    cell_pixel_size: Option<crate::api::CellPixelSize>,
     master: Mutex<Option<Box<dyn MasterPty + Send>>>,
     writer: Mutex<Option<Box<dyn Write + Send>>>,
     // Process control must never wait for a blocked input write.
@@ -149,10 +150,27 @@ pub(crate) fn validate_cwd(cwd: &Path) -> Result<(), TuiTestError> {
 }
 
 pub struct SpawnOptions {
+    pub terminal: crate::api::TerminalOptions,
     pub cols: u16,
     pub rows: u16,
     pub cwd: Option<String>,
     pub env: Vec<(String, String)>,
+}
+
+pub(crate) fn pixel_size(
+    cols: u16,
+    rows: u16,
+    cell: Option<crate::api::CellPixelSize>,
+) -> Result<(u16, u16), TuiTestError> {
+    let Some(cell) = cell else { return Ok((0, 0)) };
+    let width = cell.width.checked_mul(cols);
+    let height = cell.height.checked_mul(rows);
+    match (width, height) {
+        (Some(width), Some(height)) if cell.width != 0 && cell.height != 0 => Ok((width, height)),
+        _ => Err(TuiTestError::usage(
+            "PTY pixel dimensions are zero or exceed 65535",
+        )),
+    }
 }
 
 pub(crate) fn term_for_env(env: &[(String, String)]) -> &str {
@@ -201,6 +219,9 @@ impl Pty {
         cwd: Option<&Path>,
     ) -> anyhow::Result<(Pty, Box<dyn Read + Send>)> {
         validate_size(opts.cols, opts.rows)?;
+        opts.terminal.validate()?;
+        let (pixel_width, pixel_height) =
+            pixel_size(opts.cols, opts.rows, opts.terminal.cell_pixel_size)?;
         if let Some(cwd) = cwd {
             validate_cwd(cwd)?;
         }
@@ -210,8 +231,8 @@ impl Pty {
         let pair = pty_system.openpty(PtySize {
             rows: opts.rows,
             cols: opts.cols,
-            pixel_width: 0,
-            pixel_height: 0,
+            pixel_width,
+            pixel_height,
         })?;
         #[cfg(unix)]
         let readiness = nonblocking_master(pair.master.as_ref())?;
@@ -222,6 +243,9 @@ impl Pty {
         }
         for (k, v) in std::env::vars() {
             cmd.env(k, v);
+        }
+        for key in &opts.terminal.unset_env {
+            cmd.env_remove(key);
         }
         cmd.env("TERM", term_for_env(&opts.env));
         for (k, v) in &opts.env {
@@ -249,6 +273,7 @@ impl Pty {
 
         Ok((
             Pty {
+                cell_pixel_size: opts.terminal.cell_pixel_size,
                 master: Mutex::new(Some(pair.master)),
                 writer: Mutex::new(Some(writer)),
                 child: Mutex::new(child),
@@ -275,6 +300,7 @@ impl Pty {
         cwd: Option<PathBuf>,
     ) -> anyhow::Result<(Pty, Box<dyn Read + Send>)> {
         let opts = SpawnOptions {
+            terminal: Default::default(),
             cols,
             rows,
             cwd: None,
@@ -318,6 +344,7 @@ impl Pty {
 
     pub fn resize(&self, cols: u16, rows: u16) -> anyhow::Result<()> {
         validate_size(cols, rows)?;
+        let (pixel_width, pixel_height) = pixel_size(cols, rows, self.cell_pixel_size)?;
         let guard = self
             .master
             .lock()
@@ -328,8 +355,8 @@ impl Pty {
         master.resize(PtySize {
             rows,
             cols,
-            pixel_width: 0,
-            pixel_height: 0,
+            pixel_width,
+            pixel_height,
         })?;
         Ok(())
     }
@@ -463,6 +490,7 @@ mod tests {
         let (entered_tx, entered_rx) = mpsc::channel();
         let (release_tx, release_rx) = mpsc::channel();
         let pty = Arc::new(Pty {
+            cell_pixel_size: None,
             master: Mutex::new(None),
             writer: Mutex::new(Some(Box::new(BlockingWriter {
                 entered: entered_tx,
@@ -533,6 +561,7 @@ mod tests {
                 "--nocapture".into(),
             ],
             &SpawnOptions {
+                terminal: Default::default(),
                 cols: 80,
                 rows: 24,
                 cwd: None,

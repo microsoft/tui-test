@@ -39,6 +39,8 @@ pub(crate) struct ManualRecordingOptions {
 }
 
 pub struct TermState {
+    pub(crate) raw_output: crate::terminal::transport::RawCapture,
+    pub(crate) synchronized_output: crate::terminal::transport::SynchronizedOutput,
     pub emu: Box<dyn Emulator>,
     /// The profile this session started with, kept so a palette entry a
     /// program overrode can be told apart from one it never touched.
@@ -202,7 +204,10 @@ impl Session {
         recording_path: Option<PathBuf>,
         recording_required: bool,
         recording_format: crate::api::RecordingFormat,
+        terminal: crate::api::TerminalOptions,
     ) -> anyhow::Result<Self> {
+        terminal.validate()?;
+        crate::terminal::pty::pixel_size(cols, rows, terminal.cell_pixel_size)?;
         style.validate().map_err(anyhow::Error::msg)?;
         validate_size(cols, rows)?;
         if let Some(cwd) = &cwd {
@@ -213,6 +218,8 @@ impl Session {
         let bells = BellTracker::new(started_at);
         let emu = backend.build_with_bells(cols, rows, &profile, bells.clone())?;
         let mut initial_state = TermState {
+            raw_output: crate::terminal::transport::RawCapture::new(terminal.raw_output_limit),
+            synchronized_output: Default::default(),
             emu,
             profile,
             style,
@@ -261,6 +268,7 @@ impl Session {
                     .split_first()
                     .ok_or_else(|| anyhow::anyhow!("empty program"))?;
                 let opts = SpawnOptions {
+                    terminal: terminal.clone(),
                     cols,
                     rows,
                     cwd: None,
@@ -271,7 +279,14 @@ impl Session {
                 let sh = shell.unwrap_or_else(shell::default_shell);
                 let mut launch = shell::shell_launch(sh)?;
                 launch.env.extend(env);
-                Pty::spawn_launch_with_cwd(&launch, cols, rows, cwd)
+                let opts = SpawnOptions {
+                    terminal: terminal.clone(),
+                    cols,
+                    rows,
+                    cwd: None,
+                    env: launch.env,
+                };
+                Pty::spawn_with_cwd(&launch.target, &launch.args, &opts, cwd.as_deref())
             }
         })();
         let (pty, reader) = match spawned {
@@ -299,6 +314,10 @@ impl Session {
         let reader_finished = Arc::new(AtomicBool::new(false));
         let finished = reader_finished.clone();
         let mut reader = reader;
+        let capture_raw = terminal.raw_output_limit != 0;
+        let intercept_queries = !terminal.query_responses.is_empty();
+        let mut query_filter =
+            crate::terminal::transport::QueryFilter::new(terminal.query_responses);
         let reader_handle = std::thread::spawn(move || {
             use std::io::Read;
             let mut buf = [0u8; 8192];
@@ -318,7 +337,21 @@ impl Session {
                             let mut st = reader_state
                                 .lock()
                                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-                            st.emu.process(&buf[..n]);
+                            if capture_raw {
+                                st.raw_output.feed(&buf[..n]);
+                            }
+                            let mut process = |bytes: &[u8]| {
+                                if capture_raw {
+                                    st.synchronized_output.feed(bytes);
+                                }
+                                st.emu.process(bytes);
+                                st.emu.take_pending_writes()
+                            };
+                            let replies = if intercept_queries {
+                                query_filter.feed(&buf[..n], &mut process)
+                            } else {
+                                process(&buf[..n])
+                            };
                             st.tracker.feed(&buf[..n]);
                             st.visual_revision = st.visual_revision.wrapping_add(1);
                             st.screen_dirty = true;
@@ -326,13 +359,30 @@ impl Session {
                             st.highlight = None;
                             reader_recorder.on_data(&buf[..n]);
                             let _ = try_capture_visual_state(&mut st, false);
-                            st.emu.take_pending_writes()
+                            replies
                         };
                         if !pending.is_empty() {
                             reader_logger.reply(&pending);
                             let _ = reader_pty.write(&pending);
                         }
                     }
+                }
+            }
+            let trailing = query_filter.finish();
+            if !trailing.is_empty() {
+                let mut st = reader_state
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                st.emu.process(&trailing);
+                st.synchronized_output.feed(&trailing);
+                st.visual_revision = st.visual_revision.wrapping_add(1);
+                st.screen_dirty = true;
+                let _ = try_capture_visual_state(&mut st, false);
+                let pending = st.emu.take_pending_writes();
+                drop(st);
+                if !pending.is_empty() {
+                    reader_logger.reply(&pending);
+                    let _ = reader_pty.write(&pending);
                 }
             }
             finished.store(true, Ordering::Release);
@@ -1125,6 +1175,7 @@ mod tests {
             None,
             false,
             crate::api::RecordingFormat::Cast,
+            Default::default(),
         )
         .unwrap()
     }
@@ -1407,6 +1458,8 @@ mod tests {
         .unwrap();
         let started_at = Instant::now();
         let state = Arc::new(Mutex::new(TermState {
+            raw_output: crate::terminal::transport::RawCapture::new(0),
+            synchronized_output: Default::default(),
             emu: Box::new(AlacrittyEmu::new(1, 1, &Profile::default())),
             profile: Profile::default(),
             style: crate::render::style::Style::default(),

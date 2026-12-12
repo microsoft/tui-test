@@ -12,6 +12,38 @@ RecordingFormat = Literal["apng", "gif", "mp4", "cast", "cast3"]
 TraceMode = Literal["off", "on-failure", "on"]
 LocatorDirection = Literal["within", "after", "before"]
 
+@dataclass
+class QueryResponse:
+    query: str
+    responses: List[str]
+
+
+@dataclass
+class CellPixelSize:
+    width: int
+    height: int
+
+
+@dataclass
+class TerminalOptions:
+    query_responses: List[QueryResponse] = field(default_factory=list)
+    raw_output_limit: int = 0
+    cell_pixel_size: Optional[CellPixelSize] = None
+    unset_env: List[str] = field(default_factory=list)
+
+
+class RawOutput(TypedDict):
+    start: int
+    end: int
+    data: bytes
+
+
+class TerminalObservation(TypedDict):
+    state: State
+    cells: List[Cell]
+    raw_output: RawOutput
+    revision: int
+
 
 @dataclass
 class TextAnchor:

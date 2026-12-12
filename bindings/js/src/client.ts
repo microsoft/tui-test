@@ -927,6 +927,7 @@ export class TuiTest {
       profileScrollback: profile?.scrollback,
       profileColors: profile?.colors,
       style: structuredClone(opts.style ?? this.#options.style),
+      terminal: structuredClone(opts.terminal ?? this.#options.terminal),
       timeouts: timeoutsPayload(opts.timeouts),
       screenHistoryLimit: this.#options.screenHistoryLimit,
       recording: recordingPayload(opts.recording),
@@ -953,6 +954,7 @@ export class TuiTest {
       profileScrollback: profile?.scrollback,
       profileColors: profile?.colors,
       style: structuredClone(opts.style ?? this.#options.style),
+      terminal: structuredClone(opts.terminal ?? this.#options.terminal),
       timeouts: timeoutsPayload(opts.timeouts),
       screenHistoryLimit: this.#options.screenHistoryLimit,
       recording: recordingPayload(opts.recording),
@@ -1018,6 +1020,14 @@ export class TuiTest {
 
   async state(): Promise<State> {
     return this.#runtime.state();
+  }
+
+  getRawOutput(after = 0): ReturnType<NativeRuntime["getRawOutput"]> {
+    return this.#runtime.getRawOutput(after);
+  }
+
+  observe(opts: { after?: number; full?: boolean } = {}): ReturnType<NativeRuntime["observe"]> {
+    return this.#runtime.observe(opts.after ?? 0, opts.full ?? false);
   }
 
   async text(opts: { full?: boolean } = {}): Promise<string> {

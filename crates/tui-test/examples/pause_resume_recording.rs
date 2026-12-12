@@ -38,6 +38,7 @@ fn main() -> anyhow::Result<()> {
     let defaults = OpenOptions::default();
     let session = Session::new(format!("pause-resume-{extension}-{}", std::process::id()));
     session.run(RunOptions {
+        terminal: Default::default(),
         backend: Backend::Alacritty,
         program: std::env::current_exe()?.to_string_lossy().into_owned(),
         args: vec!["--child".into()],

@@ -175,6 +175,31 @@ func (runtime *Session) State() (State, error) {
 	return nativeState(result.state), nil
 }
 
+func (runtime *Session) GetRawOutput(after uint64) (RawOutput, error) {
+	memory := nativeMemory{}
+	defer memory.release()
+	result := nativeFunctions.GetRawOutput(memory.text(runtime.name), after)
+	defer nativeFunctions.ResultFree(result)
+	if err := nativeError(result); err != nil {
+		return RawOutput{}, err
+	}
+	return nativeRawOutput(result.rawOutput), nil
+}
+
+func (runtime *Session) Observe(after uint64, full bool) (TerminalObservation, error) {
+	memory := nativeMemory{}
+	defer memory.release()
+	result := nativeFunctions.Observe(memory.text(runtime.name), after, full)
+	defer nativeFunctions.ResultFree(result)
+	if err := nativeError(result); err != nil {
+		return TerminalObservation{}, err
+	}
+	value := result.observation
+	cells := nativeCells(&abiResult{cells: value.cells, cellsLen: value.cellsLen})
+	return TerminalObservation{State: nativeState(value.state), Cells: cells,
+		RawOutput: nativeRawOutput(value.rawOutput), Revision: value.revision}, nil
+}
+
 func (runtime *Session) Text(full bool) (string, error) {
 	memory := nativeMemory{}
 	defer memory.release()

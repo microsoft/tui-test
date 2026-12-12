@@ -66,6 +66,8 @@ pub struct TuiColor {
 #[repr(C)]
 #[derive(Default)]
 pub struct TuiResult {
+    pub raw_output: TuiRawOutput,
+    pub observation: TuiTerminalObservation,
     pub modes: *const TuiMode,
     pub modes_len: usize,
     pub colors: TuiTerminalColors,

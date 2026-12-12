@@ -509,6 +509,7 @@ impl Request {
                         .next()
                         .ok_or_else(|| TuiTestError::usage("empty program"))?;
                     Ok(Operation::Run(RunOptions {
+                        terminal: Default::default(),
                         backend,
                         profile,
                         style: *style,
@@ -525,6 +526,7 @@ impl Request {
                     }))
                 } else {
                     Ok(Operation::Open(OpenOptions {
+                        terminal: Default::default(),
                         backend,
                         profile,
                         style: *style,
@@ -856,6 +858,8 @@ fn operation_data(result: OperationResult) -> Result<Option<serde_json::Value>, 
         OperationResult::Unit => return Ok(None),
         OperationResult::Open(value) => serde_json::to_value(value),
         OperationResult::State(value) => serde_json::to_value(value),
+        OperationResult::RawOutput(value) => serde_json::to_value(value),
+        OperationResult::Observation(value) => serde_json::to_value(value),
         OperationResult::Text(text) => Ok(json!({ "text": text })),
         OperationResult::PackedScreen(screen) => Ok(json!({
             "cols": screen.cols,

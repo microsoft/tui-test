@@ -67,6 +67,8 @@ pub struct TuiColor {
 #[repr(C)]
 #[derive(Default)]
 pub struct TuiResult {
+    pub raw_output: TuiRawOutput,
+    pub observation: TuiTerminalObservation,
     pub modes: *const TuiMode,
     pub modes_len: usize,
     pub colors: TuiTerminalColors,
@@ -204,6 +206,22 @@ pub struct TuiMatch {
 }
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
+pub struct TuiRawOutput {
+    pub start: u64,
+    pub end: u64,
+    pub data: TuiString,
+}
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct TuiTerminalObservation {
+    pub state: TuiState,
+    pub cells: *const TuiCell,
+    pub cells_len: usize,
+    pub raw_output: TuiRawOutput,
+    pub revision: u64,
+}
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
 pub struct TuiPaddingSides {
     pub top: TuiOptionalU64,
     pub right: TuiOptionalU64,
@@ -282,6 +300,7 @@ pub struct TuiTimeouts {
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct TuiOpenOptions {
+    pub terminal: TuiString,
     pub backend: TuiString,
     pub shell: TuiString,
     pub cols: TuiOptionalU64,

@@ -15,7 +15,7 @@ pub use types::*;
 mod tasks_generated;
 pub use tasks_generated::*;
 
-pub const ABI_VERSION: u32 = 8;
+pub const ABI_VERSION: u32 = 9;
 
 type Result<T> = std::result::Result<T, TuiTestError>;
 fn boundary(f: impl FnOnce() -> Result<OperationResult>) -> *mut TuiResult {
@@ -169,7 +169,29 @@ pub unsafe extern "C" fn tui_run(
                 restart: o.restart,
                 timeouts: o.timeouts,
                 recording: o.recording,
+                terminal: o.terminal,
             }))
+        })
+    }
+}
+#[no_mangle]
+/// # Safety
+/// The session buffer must remain readable throughout this call.
+pub unsafe extern "C" fn tui_get_raw_output(session: TuiString, after: u64) -> *mut TuiResult {
+    unsafe {
+        execute(session, "getRawOutput", || {
+            Ok(Operation::GetRawOutput { after })
+        })
+    }
+}
+
+#[no_mangle]
+/// # Safety
+/// The session buffer must remain readable throughout this call.
+pub unsafe extern "C" fn tui_observe(session: TuiString, after: u64, full: bool) -> *mut TuiResult {
+    unsafe {
+        execute(session, "observe", || {
+            Ok(Operation::Observe { after, full })
         })
     }
 }

@@ -47,9 +47,19 @@ from .types import (
     TextSpan,
     TextStyle,
     Timeouts,
+    TerminalOptions,
+    QueryResponse,
+    CellPixelSize,
+    RawOutput,
+    TerminalObservation,
 )
 
 __all__ = [
+    "TerminalOptions",
+    "QueryResponse",
+    "CellPixelSize",
+    "RawOutput",
+    "TerminalObservation",
     "ExecutionContext",
     "TextAnchor",
     "TextScope",

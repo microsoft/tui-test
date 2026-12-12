@@ -6,6 +6,7 @@ use tui_test::{
 fn run_options(program: &str, args: &[&str]) -> RunOptions {
     let defaults = OpenOptions::default();
     RunOptions {
+        terminal: Default::default(),
         backend: defaults.backend,
         program: program.into(),
         args: args.iter().map(|arg| (*arg).into()).collect(),

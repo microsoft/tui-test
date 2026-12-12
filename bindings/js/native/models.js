@@ -96,6 +96,17 @@ PackedScreen: {
 "rows": ["rows", "u16"],
 "utf8": ["utf8", "Vec<u8>"],
 },
+RawOutput: {
+"start": ["start", "u64"],
+"end": ["end", "u64"],
+"data": ["data", "Vec<u8>"],
+},
+TerminalObservation: {
+"state": ["state", "State"],
+"cells": ["cells", "Vec<Cell>"],
+"rawOutput": ["raw_output", "RawOutput"],
+"revision": ["revision", "u64"],
+},
 RenderStyle: {
 "font": ["font", "Option<FontFamilies>"],
 "fontSize": ["font_size", "Option<f32>"],
@@ -165,6 +176,7 @@ FailureArtifactOptions: {
 "includeRecording": ["include_recording", "Option<bool>"],
 },
 OpenOptions: {
+"terminal": ["terminal", "Option<TerminalOptions>"],
 "backend": ["backend", "Option<Backend>"],
 "shell": ["shell", "Option<Shell>"],
 "cols": ["cols", "Option<u16>"],
@@ -182,6 +194,7 @@ OpenOptions: {
 "screenHistoryLimit": ["screen_history_limit", "Option<u16>"],
 },
 RunOptions: {
+"terminal": ["terminal", "Option<TerminalOptions>"],
 "backend": ["backend", "Option<Backend>"],
 "program": ["program", "String"],
 "args": ["args", "Option<Vec<String>>"],
@@ -198,6 +211,20 @@ RunOptions: {
 "style": ["style", "Option<Style>"],
 "context": ["context", "Option<SessionContext>"],
 "screenHistoryLimit": ["screen_history_limit", "Option<u16>"],
+},
+TerminalOptions: {
+"queryResponses": ["query_responses", "Option<Vec<QueryResponse>>"],
+"rawOutputLimit": ["raw_output_limit", "Option<usize>"],
+"cellPixelSize": ["cell_pixel_size", "Option<CellPixelSize>"],
+"unsetEnv": ["unset_env", "Option<Vec<String>>"],
+},
+QueryResponse: {
+"query": ["query", "String"],
+"responses": ["responses", "Vec<String>"],
+},
+CellPixelSize: {
+"width": ["width", "u16"],
+"height": ["height", "u16"],
 },
 LocatorStyle: {
 "foreground": ["foreground", "Option<String>"],
@@ -370,6 +397,8 @@ export const methods = {
 finishTrace: { result: "Unit", args: [["failed", "Option<bool>"],] },
 restart: { result: "Open", args: [["gracefulTimeoutMs", "u64"],] },
 state: { result: "State", args: [] },
+getRawOutput: { result: "RawOutput", args: [["after", "u64"],] },
+observe: { result: "Observation", args: [["after", "u64"],["full", "Option<bool>"],] },
 text: { result: "Text", args: [["full", "Option<bool>"],] },
 packedScreen: { result: "PackedScreen", args: [["full", "Option<bool>"],] },
 cells: { result: "Cells", args: [["x", "u16"],["y", "u16"],["w", "Option<u16>"],["h", "Option<u16>"],] },

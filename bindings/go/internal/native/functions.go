@@ -9,6 +9,8 @@ type nativeFunctionTable struct {
 	ScrollToBottom   func(abiString) *abiResult
 	ResultFree       func(*abiResult)
 	Open             func(abiString, *abiOpenOptions) *abiResult
+	GetRawOutput     func(abiString, uint64) *abiResult
+	Observe          func(abiString, uint64, bool) *abiResult
 	Run              func(abiString, *abiOpenOptions, abiString, *abiString, uintptr) *abiResult
 	Sessions         func() *abiResult
 	CloseAll         func() *abiResult
@@ -81,6 +83,8 @@ func nativeRegistrations(table *nativeFunctionTable) []nativeRegistration {
 		{symbol: "tui_scroll_to_bottom", target: &table.ScrollToBottom},
 		{symbol: "tui_result_free", target: &table.ResultFree},
 		{symbol: "tui_open_ptr", target: &table.Open},
+		{symbol: "tui_get_raw_output", target: &table.GetRawOutput},
+		{symbol: "tui_observe", target: &table.Observe},
 		{symbol: "tui_run_ptr", target: &table.Run},
 		{symbol: "tui_sessions", target: &table.Sessions},
 		{symbol: "tui_close_all", target: &table.CloseAll},

@@ -55,6 +55,24 @@ pub unsafe extern "C" fn tui_run_start(
 /// Start a typed call after copying all borrowed inputs.
 /// # Safety
 /// Inputs follow the synchronous function contract through this call only.
+pub unsafe extern "C" fn tui_get_raw_output_start(session: TuiString, after: u64) -> *mut TuiTask {
+    tasks::start(|| unsafe { tui_get_raw_output(session, after) })
+}
+#[no_mangle]
+/// Start a typed call after copying all borrowed inputs.
+/// # Safety
+/// Inputs follow the synchronous function contract through this call only.
+pub unsafe extern "C" fn tui_observe_start(
+    session: TuiString,
+    after: u64,
+    full: bool,
+) -> *mut TuiTask {
+    tasks::start(|| unsafe { tui_observe(session, after, full) })
+}
+#[no_mangle]
+/// Start a typed call after copying all borrowed inputs.
+/// # Safety
+/// Inputs follow the synchronous function contract through this call only.
 pub unsafe extern "C" fn tui_sessions_start() -> *mut TuiTask {
     tasks::start(|| tui_sessions())
 }

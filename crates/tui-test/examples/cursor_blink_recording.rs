@@ -37,6 +37,7 @@ fn main() -> anyhow::Result<()> {
         defaults.style.cursor.blink_interval_ms = interval_ms;
         let session = Session::new(format!("cursor-blink-{name}-{}", std::process::id()));
         session.run(RunOptions {
+            terminal: Default::default(),
             backend: Backend::Alacritty,
             program: std::env::current_exe()?.to_string_lossy().into_owned(),
             args: vec!["--child".into()],

@@ -6,7 +6,7 @@ import (
 	"unsafe"
 )
 
-const abiVersion = 8
+const abiVersion = 9
 
 type abiString struct {
 	_    structs.HostLayout
@@ -57,6 +57,8 @@ type abiColor struct {
 }
 type abiResult struct {
 	_             structs.HostLayout
+	rawOutput     abiRawOutput
+	observation   abiTerminalObservation
 	modes         *abiMode
 	modesLen      uintptr
 	colors        abiTerminalColors
@@ -181,6 +183,20 @@ type abiMatch struct {
 	spans    *abiSpan
 	spansLen uintptr
 }
+type abiRawOutput struct {
+	_     structs.HostLayout
+	start uint64
+	end   uint64
+	data  abiString
+}
+type abiTerminalObservation struct {
+	_         structs.HostLayout
+	state     abiState
+	cells     *abiCell
+	cellsLen  uintptr
+	rawOutput abiRawOutput
+	revision  uint64
+}
 type abiPaddingSides struct {
 	_      structs.HostLayout
 	top    abiOptionalU64
@@ -251,6 +267,7 @@ type abiTimeouts struct {
 }
 type abiOpenOptions struct {
 	_                  structs.HostLayout
+	terminal           abiString
 	backend            abiString
 	shell              abiString
 	cols               abiOptionalU64

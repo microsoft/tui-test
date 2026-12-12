@@ -61,6 +61,13 @@ impl Storage {
         self.spans.push(spans);
         result
     }
+    fn cells(&mut self, values: Vec<Cell>) -> (*const TuiCell, usize) {
+        for value in values {
+            let value = cell(self, value);
+            self.cells.push(value);
+        }
+        (self.cells.as_ptr(), self.cells.len())
+    }
 }
 fn integer(value: Option<i32>) -> TuiOptionalI32 {
     TuiOptionalI32 {
@@ -139,6 +146,8 @@ pub(crate) fn operation(value: OperationResult) -> *mut TuiResult {
         OperationResult::Viewport(v) => r.viewport = viewport(&mut s, v),
         OperationResult::Open(v) => r.open = open_value(&mut s, v),
         OperationResult::State(v) => r.state = state(&mut s, *v),
+        OperationResult::RawOutput(v) => r.raw_output = raw_output(&mut s, v),
+        OperationResult::Observation(v) => r.observation = terminal_observation(&mut s, *v),
         OperationResult::Text(v)
         | OperationResult::Clipboard(v)
         | OperationResult::Recording(v) => r.text = s.string(v),

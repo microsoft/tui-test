@@ -29,6 +29,8 @@ import type {
   Size,
   SnapshotOptions,
   State,
+  RawOutput,
+  TerminalObservation,
   TextMatch,
   Timeouts,
   TitleOptions,
@@ -268,6 +270,14 @@ export class NativeRuntime {
 
   state(): Promise<State> {
     return this.#call((session) => session.state());
+  }
+
+  getRawOutput(after = 0): Promise<RawOutput> {
+    return this.#call((session) => session.getRawOutput(after));
+  }
+
+  observe(after = 0, full = false): Promise<TerminalObservation> {
+    return this.#call((session) => session.observe(after, full));
   }
 
   text(full = false): Promise<string> {

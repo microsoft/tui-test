@@ -8,7 +8,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 
-#define ABI_VERSION 8
+#define ABI_VERSION 9
 
 /**
  * A thread-owned asynchronous call. Start, poll, and free it on the same thread.
@@ -26,6 +26,25 @@ typedef struct TuiString {
   const uint8_t *data;
   uintptr_t len;
 } TuiString;
+
+typedef struct TuiRawOutput {
+  uint64_t start;
+  uint64_t end;
+  struct TuiString data;
+} TuiRawOutput;
+
+typedef struct TuiCursor {
+  uint16_t x;
+  uint16_t y;
+  bool visible;
+  struct TuiString shape;
+  struct TuiString color;
+} TuiCursor;
+
+typedef struct TuiOptionalI32 {
+  bool present;
+  int32_t value;
+} TuiOptionalI32;
 
 typedef struct TuiMode {
   struct TuiString name;
@@ -45,30 +64,10 @@ typedef struct TuiTerminalColors {
   uintptr_t palette_len;
 } TuiTerminalColors;
 
-typedef struct TuiOptionalI32 {
-  bool present;
-  int32_t value;
-} TuiOptionalI32;
-
 typedef struct TuiOptionalU64 {
   bool present;
   uint64_t value;
 } TuiOptionalU64;
-
-typedef struct TuiOpenResult {
-  struct TuiOptionalU64 shell_pid;
-  struct TuiString session;
-  bool ready;
-  struct TuiString recording;
-} TuiOpenResult;
-
-typedef struct TuiCursor {
-  uint16_t x;
-  uint16_t y;
-  bool visible;
-  struct TuiString shape;
-  struct TuiString color;
-} TuiCursor;
 
 typedef struct TuiTimeouts {
   struct TuiOptionalU64 text;
@@ -98,16 +97,6 @@ typedef struct TuiState {
   struct TuiTimeouts timeouts;
   struct TuiString text;
 } TuiState;
-
-typedef struct TuiSize {
-  uint16_t cols;
-  uint16_t rows;
-} TuiSize;
-
-typedef struct TuiViewport {
-  uintptr_t offset;
-  uintptr_t history;
-} TuiViewport;
 
 /**
  * kind: 0 default, 1 indexed (index), 2 RGB (red/green/blue).
@@ -140,6 +129,31 @@ typedef struct TuiCell {
   struct TuiString link_id;
 } TuiCell;
 
+typedef struct TuiTerminalObservation {
+  struct TuiState state;
+  const struct TuiCell *cells;
+  uintptr_t cells_len;
+  struct TuiRawOutput raw_output;
+  uint64_t revision;
+} TuiTerminalObservation;
+
+typedef struct TuiOpenResult {
+  struct TuiOptionalU64 shell_pid;
+  struct TuiString session;
+  bool ready;
+  struct TuiString recording;
+} TuiOpenResult;
+
+typedef struct TuiSize {
+  uint16_t cols;
+  uint16_t rows;
+} TuiSize;
+
+typedef struct TuiViewport {
+  uintptr_t offset;
+  uintptr_t history;
+} TuiViewport;
+
 typedef struct TuiPosition {
   uint32_t row;
   uint16_t column;
@@ -170,6 +184,8 @@ typedef struct TuiBellEvent {
  * snapshot: 0 passed, 1 written, 2 updated. Free exactly once.
  */
 typedef struct TuiResult {
+  struct TuiRawOutput raw_output;
+  struct TuiTerminalObservation observation;
   const struct TuiMode *modes;
   uintptr_t modes_len;
   struct TuiTerminalColors colors;
@@ -268,6 +284,7 @@ typedef struct TuiStyle {
 } TuiStyle;
 
 typedef struct TuiOpenOptions {
+  struct TuiString terminal;
   struct TuiString backend;
   struct TuiString shell;
   struct TuiOptionalU64 cols;
@@ -405,6 +422,18 @@ struct TuiResult *tui_run(struct TuiString session,
                           struct TuiString program,
                           const struct TuiString *args,
                           uintptr_t args_len);
+
+/**
+ * # Safety
+ * The session buffer must remain readable throughout this call.
+ */
+struct TuiResult *tui_get_raw_output(struct TuiString session, uint64_t after);
+
+/**
+ * # Safety
+ * The session buffer must remain readable throughout this call.
+ */
+struct TuiResult *tui_observe(struct TuiString session, uint64_t after, bool full);
 
 /**
  * Pointer form for foreign callers with limited by-value argument space.
@@ -952,6 +981,20 @@ struct TuiTask *tui_run_start(struct TuiString session,
                               struct TuiString program,
                               const struct TuiString *args,
                               uintptr_t args_len);
+
+/**
+ * Start a typed call after copying all borrowed inputs.
+ * # Safety
+ * Inputs follow the synchronous function contract through this call only.
+ */
+struct TuiTask *tui_get_raw_output_start(struct TuiString session, uint64_t after);
+
+/**
+ * Start a typed call after copying all borrowed inputs.
+ * # Safety
+ * Inputs follow the synchronous function contract through this call only.
+ */
+struct TuiTask *tui_observe_start(struct TuiString session, uint64_t after, bool full);
 
 /**
  * Start a typed call after copying all borrowed inputs.

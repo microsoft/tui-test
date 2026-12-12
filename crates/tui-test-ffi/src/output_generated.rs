@@ -135,3 +135,25 @@ fn text_match(s: &mut Storage, v: tui_test::api::TextMatch) -> TuiMatch {
         spans_len: spans.1,
     }
 }
+#[allow(unused_variables)]
+fn raw_output(s: &mut Storage, v: tui_test::api::RawOutput) -> TuiRawOutput {
+    TuiRawOutput {
+        start: v.start,
+        end: v.end,
+        data: s.bytes(v.data),
+    }
+}
+#[allow(unused_variables)]
+fn terminal_observation(
+    s: &mut Storage,
+    v: tui_test::api::TerminalObservation,
+) -> TuiTerminalObservation {
+    let cells = s.cells(v.cells);
+    TuiTerminalObservation {
+        state: state(s, v.state),
+        cells: cells.0,
+        cells_len: cells.1,
+        raw_output: raw_output(s, v.raw_output),
+        revision: v.revision,
+    }
+}

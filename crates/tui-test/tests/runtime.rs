@@ -35,6 +35,7 @@ fn report_session(name: &str) -> (Session, std::path::PathBuf) {
 fn run_options(program: &str, args: &[&str]) -> RunOptions {
     let defaults = OpenOptions::default();
     RunOptions {
+        terminal: Default::default(),
         backend: defaults.backend,
         program: program.to_string(),
         args: args.iter().map(|arg| (*arg).to_string()).collect(),

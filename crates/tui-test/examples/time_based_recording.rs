@@ -28,6 +28,7 @@ fn main() -> anyhow::Result<()> {
     let session = Session::new(format!("time-based-recording-{}", std::process::id()));
     let defaults = OpenOptions::default();
     session.run(RunOptions {
+        terminal: Default::default(),
         backend: Backend::Alacritty,
         program: std::env::current_exe()?.to_string_lossy().into_owned(),
         args: vec!["--child".into()],

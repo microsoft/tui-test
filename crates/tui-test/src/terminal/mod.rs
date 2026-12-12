@@ -15,5 +15,6 @@ pub mod locator;
 pub mod pty;
 #[cfg(feature = "rio")]
 pub mod rio;
+pub(crate) mod transport;
 #[cfg(feature = "xtermjs")]
 pub mod xtermjs;

@@ -19,6 +19,7 @@ fn demonstrate(backend: Backend) -> Result<()> {
     let session = Session::new(format!("scrollback-example-{}", backend.as_str()));
     let defaults = OpenOptions::default();
     session.run(RunOptions {
+        terminal: Default::default(),
         backend,
         program: std::env::current_exe()?.to_string_lossy().into_owned(),
         args: vec!["--child".into()],

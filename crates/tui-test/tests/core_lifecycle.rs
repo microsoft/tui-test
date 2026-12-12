@@ -89,6 +89,7 @@ fn child_fixture() {
 fn options(mode: &str) -> RunOptions {
     let defaults = OpenOptions::default();
     RunOptions {
+        terminal: Default::default(),
         program: std::env::current_exe()
             .unwrap()
             .to_string_lossy()

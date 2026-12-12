@@ -17,6 +17,16 @@ type Padding = native.Padding
 type CursorExpectation = native.CursorExpectation
 type ColorExpectation = native.ColorExpectation
 type PackedScreen = native.PackedScreen
+type TerminalOptions = native.TerminalOptions
+type QueryResponse = native.QueryResponse
+type CellPixelSize = native.CellPixelSize
+type RawOutput = native.RawOutput
+type TerminalObservation struct {
+	State     State
+	Cells     []Cell
+	RawOutput RawOutput
+	Revision  uint64
+}
 
 // Ptr marks an option as explicitly supplied, including false and zero.
 func Ptr[Value any](value Value) *Value { return &value }
@@ -154,6 +164,7 @@ type TraceOptions struct {
 	Directory string
 }
 type ClientOptions struct {
+	Terminal           *TerminalOptions
 	Context            *ExecutionContext
 	Style              *RenderStyle
 	Backend            Backend
@@ -165,6 +176,7 @@ type ClientOptions struct {
 	Trace              *TraceOptions
 }
 type SpawnOptions struct {
+	Terminal           *TerminalOptions
 	Recording          *AutomaticRecording
 	Context            *ExecutionContext
 	Style              *RenderStyle

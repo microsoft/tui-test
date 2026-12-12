@@ -405,6 +405,12 @@ impl Emulator for AlacrittyEmu {
             .collect()
     }
 
+    fn synchronized_output_pending(&self) -> Option<bool> {
+        // VTE accepts combined modes normally, but its synchronization buffer
+        // only commits on the exact ESC[?2026l sequence.
+        Some(self.processor.sync_timeout().sync_timeout().is_some())
+    }
+
     fn cursor_key_application(&self) -> bool {
         self.term.mode().contains(TermMode::APP_CURSOR)
     }

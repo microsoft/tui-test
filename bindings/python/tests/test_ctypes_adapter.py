@@ -75,6 +75,22 @@ class OwnershipTests(unittest.TestCase):
         self.assertEqual(envelope["artifact"], {"directory": "artifacts"})
         library.tui_result_free.assert_called_once()
 
+    def test_raw_output_owns_exact_binary_bytes_after_release(self):
+        expected = b"\x00\xff\x1b[31m"
+        buffer = C.create_string_buffer(expected)
+        result = abi.TuiResult()
+        result.raw_output = abi.TuiRawOutput(
+            start=7, end=7 + len(expected),
+            data=abi.TuiString(C.cast(buffer, C.POINTER(C.c_ubyte)), len(expected)),
+        )
+        library = Mock()
+        library.tui_get_raw_output.return_value = C.pointer(result)
+        library.tui_result_free.side_effect = lambda _: C.memset(buffer, ord("x"), len(expected))
+        with patch.object(native, "_load", return_value=library):
+            output = native._invoke("get_raw_output", (), "raw_output")
+        self.assertEqual(output, {"start": 7, "end": 14, "data": expected})
+        library.tui_result_free.assert_called_once()
+
     def test_abi_version_mismatch_is_structured(self):
         library = Mock()
         library.tui_abi_version.return_value = abi.ABI_VERSION + 1

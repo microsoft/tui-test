@@ -110,6 +110,16 @@ pub(crate) fn u16_option(value: TuiOptionalU64, name: &str) -> Result<Option<u16
         })
         .transpose()
 }
+unsafe fn terminal_options(value: TuiString) -> Result<TerminalOptions> {
+    unsafe { value.optional()? }
+        .map(|json| {
+            serde_json::from_str(&json)
+                .map_err(|error| TuiTestError::usage(format!("invalid terminal options: {error}")))
+        })
+        .transpose()
+        .map(Option::unwrap_or_default)
+}
+
 pub(crate) unsafe fn open(value: TuiOpenOptions) -> Result<OpenOptions> {
     let backend = unsafe { value.backend.optional()? }
         .map(|s| s.parse())
@@ -127,6 +137,7 @@ pub(crate) unsafe fn open(value: TuiOpenOptions) -> Result<OpenOptions> {
         profile.scrollback = usize::try_from(scrollback)
             .map_err(|_| TuiTestError::usage("scrollback exceeds addressable size"))?;
     }
+
     for (name, color) in unsafe { pairs(value.colors, value.colors_len)? } {
         let color = Rgb::parse(&color).map_err(TuiTestError::usage)?;
         if !profile.colors.set_named(&name, color) {

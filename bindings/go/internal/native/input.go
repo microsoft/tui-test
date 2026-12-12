@@ -57,6 +57,13 @@ func (memory *nativeMemory) openOptions(options OpenOptions, recording *Automati
 	}
 	result.env, result.envLen = memory.pairs(options.Env)
 	result.style = memory.style(options.Style)
+	if options.Terminal != nil {
+		encoded, err := json.Marshal(options.Terminal)
+		if err != nil {
+			return abiOpenOptions{}, &Error{Kind: UsageError, Message: "encode terminal options: " + err.Error()}
+		}
+		result.terminal = memory.text(string(encoded))
+	}
 	if options.Profile != nil {
 		result.scrollback = nativeUint(options.Profile.Scrollback)
 		result.colors, result.colorsLen = memory.colors(options.Profile.Colors)

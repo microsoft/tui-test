@@ -10,9 +10,11 @@ import type {
   TextMatch as NativeTextMatch,
   Timeouts as NativeTimeouts,
   RenderStyle,
+  TerminalOptions,
 } from "../native/index.js";
 
 export type { RenderStyle, FontFamilies, WindowStyle, BorderStyle, ShadowStyle, RecordingCursorStyle, PaddingSides } from "../native/index.js";
+export type { TerminalOptions, QueryResponse, CellPixelSize, RawOutput, TerminalObservation } from "../native/index.js";
 
 export type Color = "default" | number | string;
 export type Backend = "alacritty" | "ghostty" | "rio" | "xtermjs";
@@ -106,6 +108,7 @@ export interface TraceOptions {
   directory?: string;
 }
 export interface SpawnOptions {
+  terminal?: TerminalOptions;
   recording?: AutomaticRecording;
   context?: ExecutionContext;
   style?: RenderStyle;
@@ -130,6 +133,7 @@ export interface ArtifactOptions {
 }
 
 export interface ClientOptions {
+  terminal?: TerminalOptions;
   context?: ExecutionContext;
   style?: RenderStyle;
   backend?: Backend;

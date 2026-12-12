@@ -78,4 +78,9 @@ export type {
   State,
   TextMatch,
   Timeouts,
+  TerminalOptions,
+  QueryResponse,
+  CellPixelSize,
+  RawOutput,
+  TerminalObservation,
 } from "./types.js";

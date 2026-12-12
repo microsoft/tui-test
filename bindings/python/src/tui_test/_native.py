@@ -134,6 +134,9 @@ def _copy(value):
     """Copy every borrowed field before the result allocation is released."""
     if isinstance(value, abi.TuiString):
         return _text(value)
+    if isinstance(value, abi.TuiRawOutput):
+        return dict(start=value.start, end=value.end,
+                    data=C.string_at(value.data.data, value.data.len))
     if isinstance(value, (abi.TuiOptionalU64, abi.TuiOptionalI32,
                           abi.TuiOptionalBool, abi.TuiOptionalF64)):
         return value.value if value.present else None
@@ -348,12 +351,14 @@ class NativeSession:
                    profile_scrollback, profile_colors, text_timeout, idle_timeout,
                    command_timeout, exit_timeout, ready_timeout, screen_history_limit, style=None,
                    *, recording_directory=_UNSET, recording_mode=_UNSET,
-                   recording_format=_UNSET, context=None):
+                   recording_format=_UNSET, context=None, terminal=None):
         options = self._open_options(
             shell, backend, cols, rows, cwd, env, wait_ready, restart,
             profile_scrollback, profile_colors, text_timeout, idle_timeout,
             command_timeout, exit_timeout, ready_timeout, style,
         )
+        if terminal is not None:
+            options.terminal = _string(json.dumps(asdict(terminal)))
         if recording_directory is not _UNSET:
             options.recording_directory = _string(recording_directory)
         if recording_mode is not _UNSET:
@@ -369,12 +374,14 @@ class NativeSession:
                   profile_scrollback, profile_colors, text_timeout, idle_timeout,
                   command_timeout, exit_timeout, ready_timeout, screen_history_limit, style=None,
                   *, recording_directory=_UNSET, recording_mode=_UNSET,
-                  recording_format=_UNSET, context=None):
+                  recording_format=_UNSET, context=None, terminal=None):
         options = self._open_options(
             None, backend, cols, rows, cwd, env, wait_ready, restart,
             profile_scrollback, profile_colors, text_timeout, idle_timeout,
             command_timeout, exit_timeout, ready_timeout, style,
         )
+        if terminal is not None:
+            options.terminal = _string(json.dumps(asdict(terminal)))
         if recording_directory is not _UNSET:
             options.recording_directory = _string(recording_directory)
         if recording_mode is not _UNSET:
@@ -407,6 +414,14 @@ class NativeSession:
 
     async def state(self):
         return await self._call("state", kind="state")
+
+    async def get_raw_output(self, after=0):
+        return await self._call("get_raw_output", _integer(after, "after"), kind="raw_output")
+
+    async def observe(self, after=0, full=False):
+        if not isinstance(full, bool):
+            raise TypeError("full must be a bool")
+        return await self._call("observe", _integer(after, "after"), full, kind="observation")
 
     async def get_modes(self):
         return await self._call("get_modes", kind="modes")

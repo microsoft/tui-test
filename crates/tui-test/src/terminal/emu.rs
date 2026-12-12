@@ -433,6 +433,12 @@ pub trait Emulator: Send {
     /// forwards these to the PTY.
     fn take_pending_writes(&mut self) -> Vec<u8>;
 
+    /// Native synchronized output buffer status, when the backend exposes it.
+    /// Otherwise, the session tracks the protocol mode.
+    fn synchronized_output_pending(&self) -> Option<bool> {
+        None
+    }
+
     /// Read a clipboard value.
     fn clipboard(&self, _clipboard: ClipboardType) -> anyhow::Result<String> {
         anyhow::bail!("clipboard access is unavailable")

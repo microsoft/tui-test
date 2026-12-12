@@ -30,6 +30,7 @@ fn main() -> anyhow::Result<()> {
         let session = Session::new(format!("asciicast-{name}-{}", std::process::id()));
         let defaults = OpenOptions::default();
         session.run(RunOptions {
+            terminal: Default::default(),
             backend: defaults.backend,
             program: std::env::current_exe()?.to_string_lossy().into_owned(),
             args: vec!["--child".into()],

@@ -1,6 +1,21 @@
 package native
 
-import "testing"
+import (
+	"bytes"
+	"testing"
+)
+
+func TestRawOutputOwnsExactBinaryBytes(t *testing.T) {
+	buffer := []byte{0, 255, 27}
+	output := nativeRawOutput(abiRawOutput{
+		start: 7, end: 10,
+		data: abiString{data: &buffer[0], len: uintptr(len(buffer))},
+	})
+	buffer[0] = 'x'
+	if output.Start != 7 || output.End != 10 || !bytes.Equal(output.Data, []byte{0, 255, 27}) {
+		t.Fatalf("raw output changed after native release: %+v", output)
+	}
+}
 
 func TestNativeStatePreservesRichTerminalMetadata(t *testing.T) {
 	memory := nativeMemory{}

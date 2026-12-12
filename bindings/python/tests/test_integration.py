@@ -29,6 +29,7 @@ from tui_test import (
     RenderStyle,
     RecordingCursorStyle,
     TuiTest,
+    TerminalOptions,
     TextStyle,
     Timeouts,
     UsageError,
@@ -67,6 +68,24 @@ def run(coro):
 class IntegrationTests(unittest.TestCase):
     def _client(self, **kwargs):
         return TuiTest.ephemeral("pytest", **kwargs)
+
+    def test_terminal_observation_preserves_public_types_and_bytes(self):
+        async def scenario():
+            async with self._client(terminal=TerminalOptions(raw_output_limit=1024)) as terminal:
+                await terminal.run(
+                    sys.executable, "-u", "-c", "print('OBSERVATION_READY', flush=True)",
+                )
+                await terminal.wait_exit()
+                observation = await terminal.observe()
+                self.assertIsInstance(observation["state"], tui_test.State)
+                self.assertEqual(observation["state"].exited, 0)
+                self.assertTrue(all(isinstance(cell, tui_test.Cell) for cell in observation["cells"]))
+                self.assertTrue(any(cell.char == "O" for cell in observation["cells"]))
+                self.assertIn(b"OBSERVATION_READY", observation["raw_output"]["data"])
+                after = observation["raw_output"]["end"]
+                self.assertEqual((await terminal.get_raw_output(after))["data"], b"")
+
+        run(scenario())
 
     def test_session_parity_scope_context_trace_and_interrupt(self):
         async def scenario():

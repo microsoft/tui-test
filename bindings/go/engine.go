@@ -276,7 +276,7 @@ func engineSpawnOptions(options SpawnOptions) native.SpawnOptions {
 	if options.Profile != nil {
 		profile = &native.Profile{Scrollback: options.Profile.Scrollback, Colors: native.Colors(options.Profile.Colors)}
 	}
-	return native.SpawnOptions{Recording: recording, Context: engineContext(options.Context), Backend: native.Backend(options.Backend), Cols: options.Cols, Rows: options.Rows, Cwd: options.Cwd, Env: options.Env, WaitReady: options.WaitReady, Restart: options.Restart, Profile: profile, Style: options.Style, Timeouts: native.Timeouts(options.Timeouts)}
+	return native.SpawnOptions{Terminal: options.Terminal, Recording: recording, Context: engineContext(options.Context), Backend: native.Backend(options.Backend), Cols: options.Cols, Rows: options.Rows, Cwd: options.Cwd, Env: options.Env, WaitReady: options.WaitReady, Restart: options.Restart, Profile: profile, Style: options.Style, Timeouts: native.Timeouts(options.Timeouts)}
 }
 func engineOpenOptions(options OpenOptions) native.OpenOptions {
 	return native.OpenOptions{SpawnOptions: engineSpawnOptions(options.SpawnOptions), Shell: native.Shell(options.Shell)}

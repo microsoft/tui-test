@@ -278,6 +278,7 @@ fn conpty_preserves_text_before_finish_and_prompt_markers() {
         executable.to_str().unwrap(),
         &args,
         &SpawnOptions {
+            terminal: Default::default(),
             cols: 120,
             rows: 30,
             cwd: None,

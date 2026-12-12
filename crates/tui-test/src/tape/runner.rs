@@ -620,6 +620,7 @@ fn prepare(plan: &Plan, invocation_cwd: &Path) -> Result<Prepared, RunnerError> 
             warnings: plan.warnings().to_vec(),
         },
         options: RunOptions {
+            terminal: Default::default(),
             program,
             args,
             env,

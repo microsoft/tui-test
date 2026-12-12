@@ -81,8 +81,55 @@ impl Timeouts {
     }
 }
 
+/// A literal byte sequence and its replies. The final reply repeats after exhaustion.
+/// An empty reply suppresses the emulator reply; `Write` can supply it later.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct QueryResponse {
+    pub query: String,
+    pub responses: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CellPixelSize {
+    pub width: u16,
+    pub height: u16,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct TerminalOptions {
+    pub query_responses: Vec<QueryResponse>,
+    /// Maximum retained raw PTY bytes. Zero disables capture.
+    pub raw_output_limit: usize,
+    pub cell_pixel_size: Option<CellPixelSize>,
+    /// Remove inherited variables before applying explicit environment overrides.
+    pub unset_env: Vec<String>,
+}
+
+/// Exact retained PTY bytes in `[start, end)`, without decoding or ANSI filtering.
+/// `start > after` reports retention loss. Reads do not consume bytes.
+/// Capture resets on each spawn. Disabled capture and `after > end` are errors.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RawOutput {
+    pub start: u64,
+    pub end: u64,
+    pub data: Vec<u8>,
+}
+
+/// A single-lock observation. Incomplete synchronized output frames are errors.
+#[derive(Debug, Clone, Serialize)]
+pub struct TerminalObservation {
+    pub state: State,
+    pub cells: Vec<Cell>,
+    pub raw_output: RawOutput,
+    pub revision: u64,
+}
+
 #[derive(Debug, Clone)]
 pub struct OpenOptions {
+    pub terminal: TerminalOptions,
     pub backend: crate::terminal::backend::Backend,
     pub shell: Option<Shell>,
     /// Terminal settings, already resolved from the config file by the
@@ -106,6 +153,7 @@ pub struct OpenOptions {
 impl Default for OpenOptions {
     fn default() -> Self {
         Self {
+            terminal: TerminalOptions::default(),
             backend: crate::terminal::backend::Backend::default(),
             shell: None,
             profile: crate::profile::Profile::default(),
@@ -124,6 +172,7 @@ impl Default for OpenOptions {
 
 #[derive(Debug, Clone)]
 pub struct RunOptions {
+    pub terminal: TerminalOptions,
     pub backend: crate::terminal::backend::Backend,
     pub program: String,
     pub args: Vec<String>,
@@ -643,6 +692,10 @@ pub enum Operation {
         failed: bool,
     },
     State,
+    Observe {
+        after: u64,
+        full: bool,
+    },
     Text {
         full: bool,
     },
@@ -657,6 +710,9 @@ pub enum Operation {
     },
     GetCommand,
     GetOutput,
+    GetRawOutput {
+        after: u64,
+    },
     GetExitCode,
     GetCwd,
     GetCursor,
@@ -856,12 +912,14 @@ pub enum OperationResult {
     /// Boxed because it is much larger than every other variant, and a
     /// `Result` of this enum is returned from every operation.
     State(Box<State>),
+    Observation(Box<TerminalObservation>),
     Text(String),
     PackedScreen(PackedScreen),
     Cells(Vec<Cell>),
     Matches(Vec<TextMatch>),
     Command(Option<String>),
     Output(Option<String>),
+    RawOutput(RawOutput),
     ExitCode(Option<i32>),
     Cwd(Option<String>),
     Title(Option<String>),

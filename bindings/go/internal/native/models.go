@@ -147,6 +147,7 @@ type TraceOptions struct {
 }
 
 type SpawnOptions struct {
+	Terminal           *TerminalOptions
 	Recording          *AutomaticRecording
 	Context            *ExecutionContext
 	Style              *RenderStyle
@@ -157,6 +158,31 @@ type SpawnOptions struct {
 	WaitReady, Restart *bool
 	Profile            *Profile
 	Timeouts           Timeouts
+}
+
+type QueryResponse struct {
+	Query     string   `json:"query"`
+	Responses []string `json:"responses"`
+}
+type CellPixelSize struct {
+	Width  uint16 `json:"width"`
+	Height uint16 `json:"height"`
+}
+type TerminalOptions struct {
+	QueryResponses []QueryResponse `json:"query_responses,omitempty"`
+	RawOutputLimit uint64          `json:"raw_output_limit,omitempty"`
+	CellPixelSize  *CellPixelSize  `json:"cell_pixel_size,omitempty"`
+	UnsetEnv       []string        `json:"unset_env,omitempty"`
+}
+type RawOutput struct {
+	Start, End uint64
+	Data       []byte
+}
+type TerminalObservation struct {
+	State     State
+	Cells     []Cell
+	RawOutput RawOutput
+	Revision  uint64
 }
 type SessionOptions struct {
 	Context            *ExecutionContext

@@ -126,6 +126,7 @@ func cloneTimeouts(options Timeouts) Timeouts {
 	return Timeouts{clonePointer(options.Text), clonePointer(options.Idle), clonePointer(options.Command), clonePointer(options.Exit), clonePointer(options.Ready)}
 }
 func cloneClientOptions(options ClientOptions) ClientOptions {
+	options.Terminal = cloneTerminalOptions(options.Terminal)
 	options.Timeouts = cloneTimeouts(options.Timeouts)
 	options.Style = cloneRenderStyle(options.Style)
 	options.Profile = clonePointer(options.Profile)
@@ -137,6 +138,19 @@ func cloneClientOptions(options ClientOptions) ClientOptions {
 	options.Trace = clonePointer(options.Trace)
 	options.ScreenHistoryLimit = clonePointer(options.ScreenHistoryLimit)
 	return options
+}
+func cloneTerminalOptions(options *TerminalOptions) *TerminalOptions {
+	if options == nil {
+		return nil
+	}
+	result := *options
+	result.UnsetEnv = slices.Clone(options.UnsetEnv)
+	result.CellPixelSize = clonePointer(options.CellPixelSize)
+	result.QueryResponses = slices.Clone(options.QueryResponses)
+	for index := range result.QueryResponses {
+		result.QueryResponses[index].Responses = slices.Clone(result.QueryResponses[index].Responses)
+	}
+	return &result
 }
 func cloneRenderStyle(style *RenderStyle) *RenderStyle {
 	if style == nil {
@@ -235,6 +249,9 @@ func (client *Client) spawnOptions(options SpawnOptions) (SpawnOptions, error) {
 	if options.Style == nil {
 		options.Style = client.options.Style
 	}
+	if options.Terminal == nil {
+		options.Terminal = client.options.Terminal
+	}
 	options.Timeouts = withTimeoutDefaults(options.Timeouts, client.options.Timeouts)
 	if options.Cols == nil {
 		options.Cols = Ptr(uint16(80))
@@ -261,6 +278,16 @@ func (client *Client) Open(options OpenOptions) (OpenResult, error) {
 	return client.spawn(options.SpawnOptions, func(spawn SpawnOptions) (OpenResult, error) {
 		return client.runtime.open(OpenOptions{spawn, options.Shell})
 	})
+}
+
+func (client *Client) GetRawOutput(after uint64) (RawOutput, error) {
+	value, err := client.runtime.session.GetRawOutput(after)
+	return value, engineError(err)
+}
+func (client *Client) Observe(after uint64, full bool) (TerminalObservation, error) {
+	value, err := client.runtime.session.Observe(after, full)
+	return TerminalObservation{State: engineState(value.State), Cells: engineCells(value.Cells),
+		RawOutput: value.RawOutput, Revision: value.Revision}, engineError(err)
 }
 func (client *Client) Run(program string, args []string, options SpawnOptions) (OpenResult, error) {
 	return client.spawn(options, func(spawn SpawnOptions) (OpenResult, error) { return client.runtime.run(program, args, spawn) })

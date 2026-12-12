@@ -47,6 +47,89 @@ const runtimeScript = (script) =>
     ? ["-e", script]
     : ["eval", `import process from "node:process"; ${script}`];
 
+for (const backend of ["alacritty", "ghostty", "rio", "xtermjs"]) {
+  test(`${backend}: raw output preserves controlled query replies`, async () => {
+    const terminal = TuiTest.ephemeral("query-control", { backend });
+    const options = {
+      terminal: {
+        rawOutputLimit: 4096,
+        queryResponses: [{ query: "\x1b[?u", responses: ["", "second-reply"] }],
+      },
+    };
+    const original = structuredClone(options);
+    try {
+      await terminal.run(process.execPath, runtimeScript(`
+        process.stdin.setRawMode(true);
+        process.stdin.resume();
+        let input = "";
+        let released = false;
+        process.stdin.on("data", data => {
+          input += data.toString();
+          if (!released && !"first-reply".startsWith(input)) {
+            process.stdout.write("UNEXPECTED_REPLY\\n");
+            process.exit(1);
+          }
+          if (!released && input.includes("first-reply")) {
+            released = true;
+            process.stdout.write("SECOND_QUERY\\n\\x1b[?u");
+          }
+          if (released && input.includes("second-reply")) {
+            process.stdout.write("CONTROLLED_DONE\\n");
+            process.exit(0);
+          }
+        });
+        process.stdout.write("\\x1b[?uQUERY_READY\\n");
+      `), options);
+      await terminal.getByText("QUERY_READY").expect();
+      const before = await terminal.getRawOutput();
+      assert.match(new TextDecoder().decode(before.data), /\x1b\[\?u/);
+      await terminal.write("first-reply");
+      await terminal.getByText("CONTROLLED_DONE").expect();
+      await terminal.waitExit();
+      const observation = await terminal.observe();
+      assert.equal(observation.state.exited, 0);
+      assert.match(observation.state.text, /CONTROLLED_DONE/);
+      assert.ok(observation.cells.some(cell => cell.char === "C"));
+      assert.match(new TextDecoder().decode(observation.rawOutput.data), /\x1b\[\?u/);
+      assert.deepEqual(options, original);
+      const rest = await terminal.getRawOutput(before.end);
+      assert.equal(rest.start, before.end);
+      assert.match(new TextDecoder().decode(rest.data), /CONTROLLED_DONE/);
+      const drained = await terminal.getRawOutput(rest.end);
+      assert.equal(drained.data.length, 0);
+      assert.equal(drained.start, drained.end);
+    } finally {
+      await terminal.close();
+    }
+  });
+
+  test(`${backend}: bounded raw output reports loss and invalid offsets`, async () => {
+    const terminal = TuiTest.ephemeral("raw-retention", { backend });
+    try {
+      await terminal.run(process.execPath, runtimeScript(
+        'process.stdout.write("RAW_PREFIX\\x1b[31mRAW_SUFFIX\\x1b[0m")',
+      ), { terminal: { rawOutputLimit: 12 } });
+      await terminal.waitExit();
+      const output = await terminal.getRawOutput();
+      assert.ok(output.start > 0);
+      assert.equal(output.end - output.start, 12);
+      assert.equal(output.data.length, 12);
+      assert.match(new TextDecoder().decode(output.data), /SUFFIX\x1b\[0m$/);
+      await assert.rejects(() => terminal.getRawOutput(output.end + 1), UsageError);
+      await terminal.close();
+      await terminal.run(process.execPath, runtimeScript('process.stdout.write("NEW")'), {
+        terminal: { rawOutputLimit: 12 },
+      });
+      await terminal.waitExit();
+      const restarted = await terminal.getRawOutput();
+      assert.equal(restarted.start, 0);
+      assert.equal(new TextDecoder().decode(restarted.data), "NEW");
+    } finally {
+      await terminal.close();
+    }
+  });
+}
+
 test("echo roundtrip drives a real session", async () => {
   await withTerminal({ shell }, async (su) => {
     await su.submit("echo hello-sdk");

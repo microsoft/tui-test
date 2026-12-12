@@ -7,6 +7,8 @@ const METHODS: &[(&str, &str, &str)] = &[
     ("finishTrace", "FinishTrace", "Unit"),
     ("restart", "Restart", "Open"),
     ("state", "State", "State"),
+    ("getRawOutput", "GetRawOutput", "RawOutput"),
+    ("observe", "Observe", "Observation"),
     ("text", "Text", "Text"),
     ("packedScreen", "PackedScreen", "PackedScreen"),
     ("cells", "Cells", "Cells"),
@@ -82,6 +84,9 @@ const INPUTS: &[(&str, &str)] = &[
     ("FailureArtifactOptions", "FailureArtifactOptions"),
     ("OpenOptions", "OpenOptions"),
     ("RunOptions", "RunOptions"),
+    ("TerminalOptions", "TerminalOptions"),
+    ("QueryResponse", "QueryResponse"),
+    ("CellPixelSize", "CellPixelSize"),
     ("TextStyle", "LocatorStyle"),
     ("TextScope", "TextScope"),
     ("TextAnchor", "TextAnchor"),
@@ -284,7 +289,9 @@ fn model(
         } else {
             &f.ty
         };
-        let ts = if model == "PackedScreen" && f.name == "utf8" {
+        let ts = if (model == "PackedScreen" && f.name == "utf8")
+            || (model == "RawOutput" && f.name == "data")
+        {
             "Uint8Array".into()
         } else if model == "Cell" && f.name == "underline_style" {
             "UnderlineStyle".into()

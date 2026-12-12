@@ -125,6 +125,17 @@ function array(type, pointer, length) {
   return length ? koffi.decode(pointer, types[type], Number(length)).map((value) => decode(type, value)) : [];
 }
 function decode(type, value) {
+  if (type === "TuiRawOutput") {
+    return { start: Number(value.start), end: Number(value.end), data: new Uint8Array(bytes(value.data)) };
+  }
+  if (type === "TuiTerminalObservation") {
+    return {
+      state: decode("TuiState", value.state),
+      cells: array("TuiCell", value.cells, value.cells_len),
+      rawOutput: decode("TuiRawOutput", value.raw_output),
+      revision: Number(value.revision),
+    };
+  }
   if (type === "TuiString") return string(value);
   if (type.startsWith("TuiOptional")) return value.present ? Number(value.value) : null;
   if (type === "TuiColor") {
@@ -153,6 +164,8 @@ function resultValue(result, selector) {
     case "Unit": return undefined;
     case "Open": return decode("TuiOpenResult", result.open);
     case "State": return decode("TuiState", result.state);
+    case "RawOutput": return decode("TuiRawOutput", result.raw_output);
+    case "Observation": return decode("TuiTerminalObservation", result.observation);
     case "Cursor": return decode("TuiCursor", result.cursor);
     case "Modes": return Object.fromEntries(array("TuiMode", result.modes, result.modes_len).map((mode) => [mode.name, mode.enabled]));
     case "Colors": return decode("TuiTerminalColors", result.colors);
@@ -337,6 +350,7 @@ export function createAdapter(functions) {
       const context = input.string(JSON.stringify({ ...this.#context, ...(options.screen_history_limit === undefined ? {} : { screen_history_limit: options.screen_history_limit }), ...sessionContext(options.context) }));
       const native = input.struct("TuiOpenOptions", {
         ...options, env: pairs(options.env), colors: pairs(options.profile_colors),
+        terminal: options.terminal === undefined ? undefined : JSON.stringify(options.terminal),
         scrollback: options.profile_scrollback,
         recording_directory: options.recording === undefined ? this.#directory : options.recording.directory,
         recording_mode: options.recording === undefined ? this.#recordingMode : options.recording.mode,

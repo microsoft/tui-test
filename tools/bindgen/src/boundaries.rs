@@ -104,6 +104,8 @@ const OUTPUTS: &[&str] = &[
     "TextSpan",
     "TextMatch",
     "PackedScreen",
+    "RawOutput",
+    "TerminalObservation",
 ];
 
 const STYLE_MODELS: &[&str] = &[
@@ -171,6 +173,7 @@ fn c_type(ty: &str) -> Result<String> {
         "Option<bool>" => "TuiOptionalBool".into(),
         "Option<f64>" => "TuiOptionalF64".into(),
         "CellColor" => "TuiColor".into(),
+        "Vec<u8>" => "TuiString".into(),
         "bool" | "u16" | "u32" | "u64" | "u8" | "f64" | "i32" | "usize" => ty.into(),
         t if OUTPUTS.contains(&t) || t == "Timeouts" => c_name(t),
         _ => bail!("no C mapping for {ty}"),
@@ -183,6 +186,7 @@ fn c_output(ty: &str, value: &str) -> Result<String> {
         "Option<i32>" => format!("integer({value})"),
         "Option<u32>" => format!("TuiOptionalU64 {{ present: {value}.is_some(), value: u64::from({value}.unwrap_or_default()) }}"),
         "CellColor" => format!("color({value})"),
+        "Vec<u8>" => format!("s.bytes({value})"),
         t if OUTPUTS.contains(&t) => format!("{}(s, {value})", snake(t)),
         _ => { c_type(ty)?; value.into() }
     })
@@ -214,6 +218,7 @@ fn output_models(models: &Models, c: &mut String, cc: &mut String) -> Result<()>
             let value = format!("v.{field}");
             let array = match f.ty.as_str() {
                 "Vec<TextSpan>" => Some(("TuiSpan", "spans")),
+                "Vec<Cell>" => Some(("TuiCell", "cells")),
                 "BTreeMap<String,bool>" => Some(("TuiMode", "modes")),
                 "std::collections::BTreeMap<u8,String>" => Some(("TuiPair", "palette")),
                 _ => None,
@@ -281,6 +286,16 @@ fn input_fields(models: &Models, model: &str, js: bool) -> Result<Vec<Field>> {
                 continue;
             }
             ("OpenOptions" | "RunOptions", "profile") => continue,
+            ("OpenOptions" | "RunOptions", "terminal") => {
+                f.ty = if js {
+                    "Option<TerminalOptions>"
+                } else {
+                    "TuiString"
+                }
+                .into();
+                fields.push(f);
+                continue;
+            }
             ("OpenOptions" | "RunOptions", "style") => {
                 f.ty = if js { "Option<Style>" } else { "TuiStyle" }.into();
                 fields.push(f);
@@ -374,6 +389,7 @@ fn input_fields(models: &Models, model: &str, js: bool) -> Result<Vec<Field>> {
                 ("TraceOptions", _) | ("FailureArtifactOptions", "mode" | "include_recording") => {
                     format!("Option<{}>", f.ty)
                 }
+                ("TerminalOptions", _) if option(&f.ty).is_none() => format!("Option<{}>", f.ty),
                 ("LocatorNode" | "TextAnchor", "occurrence") => "Option<String>".into(),
                 ("TextAnchor", "regex") => "Option<bool>".into(),
                 ("Operation::WaitTitle" | "Operation::Snapshot" | "Operation::Screenshot", _)
@@ -610,6 +626,7 @@ fn input_conversions(models: &Models, ci: &mut String) -> Result<()> {
         let value = match name.as_str() {
             "backend" | "shell" | "profile" => name.clone(),
             "style" => "unsafe { style_style(value.style)? }".into(),
+            "terminal" => "unsafe { terminal_options(value.terminal)? }".into(),
             "cols" => "u16_option(value.cols, \"cols\")?.unwrap_or(80)".into(),
             "rows" => "u16_option(value.rows, \"rows\")?.unwrap_or(30)".into(),
             "env" => "unsafe { pairs(value.env, value.env_len)? }".into(),

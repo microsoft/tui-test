@@ -55,6 +55,9 @@ from .types import (
     TextMatch,
     TextStyle,
     Timeouts,
+    TerminalOptions,
+    RawOutput,
+    TerminalObservation,
 )
 
 _ERROR_JSON_ATTRIBUTE = "_tui_test_error_json"
@@ -316,6 +319,7 @@ def _append_operand(query: _LocatorQuery, other: _LocatorQuery) -> int:
 
 def _spawn_context(
     recording: Optional[AutomaticRecording], context: Optional[ExecutionContext],
+    terminal: Optional[TerminalOptions] = None,
 ) -> Dict[str, Any]:
     result = {}
     if recording is not None:
@@ -325,6 +329,8 @@ def _spawn_context(
         result["recording_format"] = values.get("format")
     if context is not None:
         result["context"] = _context_values(context)
+    if terminal is not None:
+        result["terminal"] = terminal
     return result
 
 
@@ -783,6 +789,7 @@ class TuiTest:
         timeouts: Optional[Timeouts] = None,
         profile: Optional[Profile] = None,
         style: Optional[RenderStyle] = None,
+        terminal: Optional[TerminalOptions] = None,
         screen_history_limit: Optional[int] = None,
         artifacts: Optional[Dict[str, Any]] = None,
         recording: Optional[AutomaticRecording] = None,
@@ -816,6 +823,7 @@ class TuiTest:
         self._timeouts = cfg.normalize_timeouts(timeouts)
         self._profile = cfg.normalize_profile(profile)
         self._style = copy.deepcopy(style)
+        self._terminal = copy.deepcopy(terminal)
         self._screen_history_limit = screen_history_limit
         self.keyboard = _Keyboard(self)
         self.mouse = _Mouse(self)
@@ -875,6 +883,7 @@ class TuiTest:
         restart: bool = False,
         profile: Optional[Profile] = None,
         style: Optional[RenderStyle] = None,
+        terminal: Optional[TerminalOptions] = None,
         timeouts: Optional[Timeouts] = None,
         retries: int = 0,
         recording: Optional[AutomaticRecording] = None,
@@ -902,7 +911,11 @@ class TuiTest:
             style if style is not None else self._style,
         )
         return await self._spawn(
-            lambda: self._native.open(*native_args, **_spawn_context(recording, context)),
+            lambda: self._native.open(
+                *native_args, **_spawn_context(
+                    recording, context, terminal if terminal is not None else self._terminal,
+                ),
+            ),
             retries,
         )
 
@@ -919,6 +932,7 @@ class TuiTest:
         restart: bool = False,
         profile: Optional[Profile] = None,
         style: Optional[RenderStyle] = None,
+        terminal: Optional[TerminalOptions] = None,
         timeouts: Optional[Timeouts] = None,
         retries: int = 0,
         recording: Optional[AutomaticRecording] = None,
@@ -947,12 +961,25 @@ class TuiTest:
             style if style is not None else self._style,
         )
         return await self._spawn(
-            lambda: self._native.run(*native_args, **_spawn_context(recording, context)),
+            lambda: self._native.run(
+                *native_args, **_spawn_context(
+                    recording, context, terminal if terminal is not None else self._terminal,
+                ),
+            ),
             retries,
         )
 
     async def restart(self, *, graceful_timeout: int = 5_000) -> OpenResult:
         return await self._await(self._native.restart(graceful_timeout))
+
+    async def get_raw_output(self, after: int = 0) -> RawOutput:
+        return await self._await(self._native.get_raw_output(after))
+
+    async def observe(self, *, after: int = 0, full: bool = False) -> TerminalObservation:
+        value = await self._await(self._native.observe(after, full))
+        value["state"] = State.from_dict(value["state"])
+        value["cells"] = [Cell(**cell) for cell in value["cells"]]
+        return value
 
     async def close(self, *, failed: Optional[bool] = None) -> None:
         await self._await(self._native.close(failed))

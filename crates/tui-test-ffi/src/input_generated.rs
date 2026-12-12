@@ -159,6 +159,7 @@ unsafe fn open_input(
     mode: AutomaticRecordingMode,
 ) -> Result<OpenOptions> {
     Ok(OpenOptions {
+        terminal: unsafe { terminal_options(value.terminal)? },
         backend,
         shell,
         profile,

@@ -8,6 +8,11 @@ import (
 	"unsafe"
 )
 
+func nativeRawOutput(value abiRawOutput) RawOutput {
+	return RawOutput{Start: value.start, End: value.end,
+		Data: []byte(nativeText(value.data))}
+}
+
 func nativeText(value abiString) string {
 	if value.data == nil {
 		return ""

@@ -30,6 +30,8 @@ func nativeLayoutPairs() []nativeLayoutPair {
 		{reflect.TypeFor[abiTerminalColors](), reflect.TypeFor[C.TuiTerminalColors]()},
 		{reflect.TypeFor[abiTimeouts](), reflect.TypeFor[C.TuiTimeouts]()},
 		{reflect.TypeFor[abiState](), reflect.TypeFor[C.TuiState]()},
+		{reflect.TypeFor[abiRawOutput](), reflect.TypeFor[C.TuiRawOutput]()},
+		{reflect.TypeFor[abiTerminalObservation](), reflect.TypeFor[C.TuiTerminalObservation]()},
 		{reflect.TypeFor[abiSize](), reflect.TypeFor[C.TuiSize]()},
 		{reflect.TypeFor[abiViewport](), reflect.TypeFor[C.TuiViewport]()},
 		{reflect.TypeFor[abiColor](), reflect.TypeFor[C.TuiColor]()},

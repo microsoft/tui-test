@@ -648,6 +648,7 @@ impl Engine {
             restart,
             timeouts,
             mut recording,
+            terminal,
         ) = match &spec.command {
             SpawnCommand::Open(options) => (
                 options.shell,
@@ -663,6 +664,7 @@ impl Engine {
                 options.restart,
                 options.timeouts,
                 options.recording.clone(),
+                options.terminal.clone(),
             ),
             SpawnCommand::Run(options) => {
                 let mut program = Vec::with_capacity(options.args.len() + 1);
@@ -682,10 +684,13 @@ impl Engine {
                     options.restart,
                     options.timeouts,
                     options.recording.clone(),
+                    options.terminal.clone(),
                 )
             }
         };
         style.validate().map_err(TuiTestError::usage)?;
+        terminal.validate()?;
+        crate::terminal::pty::pixel_size(cols, rows, terminal.cell_pixel_size)?;
         crate::terminal::pty::validate_size(cols, rows)?;
         let cwd = match &spec.resolved_cwd {
             Some(cwd) => cwd.clone(),
@@ -790,6 +795,7 @@ impl Engine {
             recording
                 .format
                 .unwrap_or(crate::api::RecordingFormat::Cast),
+            terminal,
         )
         .map_err(|error| TuiTestError::internal(format!("failed to open session: {error}")))?;
         {
@@ -2000,6 +2006,53 @@ fn dispatch(
     };
     match operation {
         Operation::State => Ok(OperationResult::State(Box::new(state(session)))),
+        Operation::Observe { after, full } => {
+            let locked = session
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if locked
+                .emu
+                .synchronized_output_pending()
+                .unwrap_or_else(|| locked.synchronized_output.active())
+            {
+                return Err(TuiTestError::usage(
+                    "synchronized output frame is incomplete",
+                ));
+            }
+            let raw_output = locked.raw_output.read(after)?;
+            let rows = if full {
+                locked.emu.full_rows()
+            } else {
+                locked.emu.viewable_rows()
+            };
+            let mut state = state_of(session, &locked);
+            state.text = text_of(&rows);
+            let cells = rows
+                .iter()
+                .enumerate()
+                .flat_map(|(y, row)| {
+                    row.iter()
+                        .enumerate()
+                        .map(move |(x, cell)| cell_model(x as u16, y as u16, cell))
+                })
+                .collect();
+            Ok(OperationResult::Observation(Box::new(
+                crate::api::TerminalObservation {
+                    state,
+                    cells,
+                    raw_output,
+                    revision: locked.visual_revision,
+                },
+            )))
+        }
+        Operation::GetRawOutput { after } => {
+            let locked = session
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            Ok(OperationResult::RawOutput(locked.raw_output.read(after)?))
+        }
         Operation::Text { full } => Ok(OperationResult::Text(text_of(&grid(session, full)))),
         Operation::PackedScreen { full } => {
             Ok(OperationResult::PackedScreen(packed_screen(session, full)))
@@ -2382,6 +2435,10 @@ fn state(session: &TerminalSession) -> crate::api::State {
         .state
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
+    state_of(session, &state)
+}
+
+fn state_of(session: &TerminalSession, state: &TermState) -> crate::api::State {
     let (cols, rows) = state.emu.size();
     let bells = session.bells.snapshot();
     crate::api::State {
@@ -4532,6 +4589,7 @@ mod tests {
         };
         let defaults = OpenOptions::default();
         RunOptions {
+            terminal: Default::default(),
             program: program.into(),
             args: args.into_iter().map(str::to_string).collect(),
             backend: defaults.backend,
@@ -5739,6 +5797,7 @@ mod tests {
             },
         };
         let options = OpenOptions {
+            terminal: Default::default(),
             backend: crate::Backend::Alacritty,
             shell: None,
             profile,

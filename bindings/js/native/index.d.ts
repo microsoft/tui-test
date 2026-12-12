@@ -110,6 +110,19 @@ export interface PackedScreen {
   readonly utf8: Uint8Array
 }
 
+export interface RawOutput {
+  start: number
+  end: number
+  data: Uint8Array
+}
+
+export interface TerminalObservation {
+  state: State
+  cells: Array<Cell>
+  rawOutput: RawOutput
+  revision: number
+}
+
 export interface RenderStyle {
   font?: FontFamilies
   fontSize?: number
@@ -190,6 +203,7 @@ export interface FailureArtifactOptions {
 }
 
 export interface OpenOptions {
+  terminal?: TerminalOptions
   backend?: Backend
   shell?: Shell
   cols?: number
@@ -208,6 +222,7 @@ export interface OpenOptions {
 }
 
 export interface RunOptions {
+  terminal?: TerminalOptions
   backend?: Backend
   program: string
   args?: Array<string>
@@ -224,6 +239,23 @@ export interface RunOptions {
   style?: RenderStyle
   context?: SessionContext
   screenHistoryLimit?: number
+}
+
+export interface TerminalOptions {
+  queryResponses?: Array<QueryResponse>
+  rawOutputLimit?: number
+  cellPixelSize?: CellPixelSize
+  unsetEnv?: Array<string>
+}
+
+export interface QueryResponse {
+  query: string
+  responses: Array<string>
+}
+
+export interface CellPixelSize {
+  width: number
+  height: number
 }
 
 export interface LocatorStyle {
@@ -415,6 +447,8 @@ export declare class NativeSession {
   finishTrace(failed?: boolean | undefined | null): Promise<void>
   restart(gracefulTimeoutMs: number): Promise<OpenResult>
   state(): Promise<State>
+  getRawOutput(after: number): Promise<RawOutput>
+  observe(after: number, full?: boolean | undefined | null): Promise<TerminalObservation>
   text(full?: boolean | undefined | null): Promise<string>
   packedScreen(full?: boolean | undefined | null): Promise<PackedScreen>
   cells(x: number, y: number, w?: number | undefined | null, h?: number | undefined | null): Promise<Array<Cell>>
