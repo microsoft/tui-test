@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 import { isDeepStrictEqual, parseArgs } from "node:util";
 import { gzipSync, gunzipSync } from "node:zlib";
 import { Header, Parser } from "tar";
+import { zipSync } from "fflate";
 
 export const MAX_MODULE_SIZE = 500 * 1024 * 1024;
 
@@ -45,11 +46,11 @@ export function validateLibrary(data, target) {
   if (!valid) throw new Error(`Library format or architecture does not match ${target}`);
 }
 
-export function archiveBytes(entries) {
+export function archiveBytes(entries, executablePaths = new Set()) {
   const blocks = [];
   for (const [name, data] of [...entries].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) {
     const header = new Header({
-      path: name, size: data.length, mode: 0o644, uid: 0, gid: 0,
+      path: name, size: data.length, mode: executablePaths.has(name) ? 0o755 : 0o644, uid: 0, gid: 0,
       mtime: new Date(0), type: "File", uname: "", gname: "",
     });
     if (header.encode()) throw new Error(`Archive path requires extended headers: ${name}`);
@@ -96,8 +97,8 @@ export async function readArchive(data) {
 export async function readNative(data, version, revision, target) {
   const library = libraryName(target);
   const members = await readArchive(data);
-  if (members.length !== 3
-      || !isDeepStrictEqual(members.map(member => member.name).sort(), [library, "LICENSE", "manifest.json"].sort())
+  if (members.length !== 4
+      || !isDeepStrictEqual(members.map(member => member.name).sort(), [library, "LICENSE", "licenses/xtermjs.txt", "manifest.json"].sort())
       || members.some(member => !["File", "OldFile"].includes(member.type) || member.size > MAX_MODULE_SIZE)) {
     throw new Error(`Unsafe or unexpected archive members for ${target}`);
   }
@@ -162,6 +163,7 @@ export function moduleEntries(root, archives) {
     }
   }
   entries.set("LICENSE", fs.readFileSync(path.join(root, "LICENSE")));
+  entries.set("licenses/xtermjs.txt", fs.readFileSync(path.join(root, "crates/tui-test/assets/xtermjs/LICENSE")));
   const { targets } = releaseMetadata(root);
   const platforms = new Map();
   for (const [target, { data, manifest }] of [...archives].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) {
@@ -222,17 +224,33 @@ function resolvedOutput(filename) {
 async function main() {
   const command = process.argv[2];
   const options = {
+    cli: { binary: { type: "string" }, target: { type: "string" }, output: { type: "string", default: "." } },
     native: { library: { type: "string" }, target: { type: "string" }, output: { type: "string", default: "target/native-packages" } },
     go: { artifacts: { type: "string" }, target: { type: "string", multiple: true }, output: { type: "string", default: "target/go-package" } },
     verify: { package: { type: "string", default: "target/go-package" }, version: { type: "string" } },
   };
-  if (!Object.hasOwn(options, command)) throw new Error("Usage: package-native.mjs native|go|verify [options]");
+  if (!Object.hasOwn(options, command)) throw new Error("Usage: package-native.mjs cli|native|go|verify [options]");
   const { values: args } = parseArgs({ args: process.argv.slice(3), options: options[command] });
-  const required = { native: ["library", "target"], go: ["artifacts"], verify: ["version"] }[command];
+  const required = { cli: ["binary", "target"], native: ["library", "target"], go: ["artifacts"], verify: ["version"] }[command];
   for (const key of required) if (!args[key]) throw new Error(`Missing --${key}`);
   const root = process.cwd();
   const { version, revision, targets } = releaseMetadata(root);
-  if (command === "native") {
+  if (command === "cli") {
+    if (!Object.hasOwn(targets, args.target)) throw new Error(`Unsupported target: ${args.target}`);
+    const windows = args.target.includes("windows");
+    const binary = windows ? "tui-test.exe" : "tui-test";
+    const entries = new Map([
+      [binary, fs.readFileSync(args.binary)],
+      ["LICENSE", fs.readFileSync(path.join(root, "LICENSE"))],
+      ["licenses/xtermjs.txt", fs.readFileSync(path.join(root, "crates/tui-test/assets/xtermjs/LICENSE"))],
+    ]);
+    fs.mkdirSync(args.output, { recursive: true });
+    const filename = path.join(args.output, `tui-test-${args.target}.${windows ? "zip" : "tar.gz"}`);
+    fs.writeFileSync(filename, windows
+      ? zipSync(Object.fromEntries(entries))
+      : archiveBytes(entries, new Set([binary])));
+    console.log(filename);
+  } else if (command === "native") {
     if (!Object.hasOwn(targets, args.target)) throw new Error(`Unsupported target: ${args.target}`);
     const data = fs.readFileSync(args.library);
     validateLibrary(data, args.target);
@@ -242,6 +260,7 @@ async function main() {
     const filename = path.join(args.output, nativeFilename(version, args.target));
     writeArchive(filename, new Map([
       [library, data], ["LICENSE", fs.readFileSync(path.join(root, "LICENSE"))],
+      ["licenses/xtermjs.txt", fs.readFileSync(path.join(root, "crates/tui-test/assets/xtermjs/LICENSE"))],
       ["manifest.json", Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`)],
     ]));
     console.log(filename);

@@ -39,6 +39,9 @@ export function createFixture(t) {
     version: "1.2.3", nativeTargets: targets,
   }));
   fs.writeFileSync(path.join(directory, "LICENSE"), "License fixture\n");
+  const notice = "crates/tui-test/assets/xtermjs/LICENSE";
+  fs.mkdirSync(path.dirname(path.join(directory, notice)), { recursive: true });
+  fs.copyFileSync(path.join(root, notice), path.join(directory, notice));
   const source = path.join(directory, "bindings/go");
   fs.mkdirSync(path.join(source, "internal/native"), { recursive: true });
   fs.writeFileSync(path.join(source, "go.mod"), "module example.com/fixture\n\ngo 1.23\n");
@@ -59,6 +62,7 @@ export function createFixture(t) {
       const filename = path.join(this.artifacts, packages.nativeFilename("1.2.3", target));
       packages.writeArchive(filename, new Map([
         [manifest.library, data], ["LICENSE", Buffer.from("License fixture\n")],
+        ["licenses/xtermjs.txt", fs.readFileSync(path.join(this.root, notice))],
         ["manifest.json", Buffer.from(JSON.stringify(manifest))],
       ]));
       return filename;
