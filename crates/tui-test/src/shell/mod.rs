@@ -151,6 +151,7 @@ fn launch_with_scripts(shell: Shell, dir: &Path) -> anyhow::Result<Launch> {
 
     let (target, args) = match shell {
         Shell::Bash => {
+            env.push(("TUI_TEST_BASH_INJECT".to_string(), "1".to_string()));
             let target = if cfg!(windows) {
                 git_bash_path()?
             } else {

@@ -668,6 +668,51 @@ fn wait_ready_does_not_reuse_a_prompt_while_submitted_input_is_pending() {
 }
 
 #[test]
+fn bash_waits_settle_on_lines_without_a_preexec_marker() {
+    let session = Session::new("bash-skipped-input");
+    session
+        .open(OpenOptions {
+            shell: Some(tui_test::shell::Shell::Bash),
+            ..Default::default()
+        })
+        .unwrap();
+    let submit = |input: &str| {
+        session
+            .execute(Operation::Submit {
+                data: Some(input.into()),
+            })
+            .unwrap();
+        session
+            .execute(Operation::WaitCommand {
+                timeout_ms: Some(5_000),
+            })
+            .unwrap();
+        wait_ready(&session, 5_000).unwrap();
+        let OperationResult::Output(Some(output)) = session.execute(Operation::GetOutput).unwrap()
+        else {
+            panic!("missing output for {input:?}");
+        };
+        let OperationResult::ExitCode(Some(status)) =
+            session.execute(Operation::GetExitCode).unwrap()
+        else {
+            panic!("missing exit status for {input:?}");
+        };
+        (output, status)
+    };
+    assert_eq!(submit("echo previous; (exit 5)"), ("previous".into(), 5));
+    let (output, syntax_status) = submit("if )");
+    assert_eq!(output, "");
+    assert_ne!(syntax_status, 0);
+    for input in ["# comment", ""] {
+        assert_eq!(submit(input), (String::new(), syntax_status), "{input:?}");
+    }
+    // Interactive Bash 3.2 can report 258 rather than 2. Compare with Bash's
+    // own status before the next command replaces it.
+    assert_eq!(submit(r#"echo "$?""#), (syntax_status.to_string(), 0));
+    session.close().unwrap();
+}
+
+#[test]
 fn exit_code_survives_a_start_marker_during_prompt_redraw() {
     let session = Session::new("exit-code-prompt-redraw");
     let mut run = options("commands");
