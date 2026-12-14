@@ -30,6 +30,23 @@ export function libraryFixture(target) {
   return data;
 }
 
+export function executableFixture(target) {
+  const data = libraryFixture(target);
+  if (target.includes("linux")) {
+    data.writeUInt16LE(2, 16);
+    data.writeBigUInt64LE(0x1000n, 24);
+    data.writeBigUInt64LE(64n, 32);
+    data.writeUInt16LE(56, 54);
+    data.writeUInt16LE(1, 56);
+    data.writeUInt32LE(3, 64);
+    data.writeBigUInt64LE(120n, 72);
+    data.writeBigUInt64LE(4n, 96);
+    data.write("/ld\0", 120);
+  } else if (target.includes("apple")) data.writeUInt32LE(2, 12);
+  else data.writeUInt16LE(0x0002, 86);
+  return data;
+}
+
 export function createFixture(t) {
   fs.mkdirSync(path.join(root, "target"), { recursive: true });
   const directory = fs.mkdtempSync(path.join(root, "target/release-test-"));
