@@ -59,6 +59,8 @@ pub struct TermState {
     pub last_screen_sample: Instant,
     pub last_visual_change_ms: u64,
     pub diagnostic_error: Option<String>,
+    /// Reply delivery can fail during shutdown without invalidating the grid.
+    pub reply_error: Option<String>,
     /// Time of the last observed visual change, not the last raw PTY output.
     pub last_change: Instant,
     pub awaiting_start: Option<u64>,
@@ -229,6 +231,7 @@ impl Session {
             last_screen_sample: started_at,
             last_visual_change_ms: 0,
             diagnostic_error: None,
+            reply_error: None,
             last_change: Instant::now(),
             awaiting_start: None,
             exited: None,
@@ -870,7 +873,7 @@ fn read_pty_output(
                     state
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .diagnostic_error = Some(error.message);
+                        .reply_error = Some(error.message);
                 }
             }
         }
@@ -1216,10 +1219,33 @@ mod tests {
         );
         assert_eq!(state.tracker.last_exit(), Some(7));
         assert!(state
-            .diagnostic_error
+            .reply_error
             .as_ref()
             .unwrap()
             .contains("failed to write terminal reply"));
+        drop(state);
+
+        let engine = crate::engine::Engine::new(
+            "reply-error-tail".into(),
+            Arc::new(Logger::disabled()),
+            test_path("reply-error-public-reads"),
+        );
+        engine.set_test_session(session);
+        for operation in [
+            crate::api::Operation::Text { full: false },
+            crate::api::Operation::State,
+        ] {
+            let result = engine.execute(operation).unwrap();
+            let text = match result {
+                crate::api::OperationResult::Text(text) => text,
+                crate::api::OperationResult::State(state) => {
+                    assert_eq!(state.last_exit, Some(7));
+                    state.text
+                }
+                other => panic!("unexpected result: {other:?}"),
+            };
+            assert!(text.contains("final-output"), "{text}");
+        }
     }
 
     struct PausedReplyWriter {
@@ -1335,13 +1361,7 @@ mod tests {
                 assert_eq!(error.kind, crate::api::ErrorKind::Internal);
                 error.message
             }
-            Ok(()) => session
-                .state
-                .lock()
-                .unwrap()
-                .diagnostic_error
-                .clone()
-                .unwrap(),
+            Ok(()) => session.state.lock().unwrap().reply_error.clone().unwrap(),
         };
         assert!(message.contains("failed to write terminal reply"));
     }
@@ -1680,6 +1700,7 @@ mod tests {
             last_screen_sample: started_at,
             last_visual_change_ms: 0,
             diagnostic_error: None,
+            reply_error: None,
             last_change: Instant::now(),
             awaiting_start: None,
             exited: None,

@@ -282,6 +282,11 @@ impl Engine {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn set_test_session(&self, session: TerminalSession) {
+        *self.write_session() = Some(session);
+    }
+
     pub fn execute(&self, operation: Operation) -> Result<OperationResult, TuiTestError> {
         self.execute_with_context(operation, ExecutionContext::default())
     }
