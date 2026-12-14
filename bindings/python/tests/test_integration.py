@@ -726,13 +726,14 @@ class IntegrationTests(unittest.TestCase):
 
         run(scenario())
 
-    def test_xtermjs_clipboard_is_a_typed_internal_error(self):
+    def test_xtermjs_clipboard_reads_session_copy(self):
         async def scenario():
             async with self._client(backend="xtermjs") as su:
                 await su.open(shell=SHELL)
-                with self.assertRaises(InternalError) as raised:
-                    await su.get_clipboard()
-                self.assertIn("unavailable", str(raised.exception))
+                await su.submit(clipboard_command("Y2hhbmdlZA=="))
+                await su.wait_command()
+                await su.wait_clipboard("changed")
+                self.assertEqual(await su.get_clipboard(), "changed")
 
         run(scenario())
 

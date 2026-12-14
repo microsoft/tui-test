@@ -39,7 +39,7 @@ globalThis.queueMicrotask = function (fn) { __timers.push(fn); };
 globalThis.exports = {};
 globalThis.module = { exports: globalThis.exports };
 
-globalThis.__boot = function (cols, rows, scrollback, base) {
+globalThis.__boot = function (cols, rows, scrollback, base, osc52) {
   var term = new exports.Terminal({
     cols: cols,
     rows: rows,
@@ -135,19 +135,16 @@ globalThis.__boot = function (cols, rows, scrollback, base) {
   // queued for the handler that is about to run.
   //
   // Each entry is the code of an OSC sequence and whether it ended in `BEL`.
-  // Keyed by code because the scan sees every sequence while only the color
-  // ones are answered here: a title arriving between two queries would
+  // Keyed by code because the scan sees every sequence while only some
+  // are answered here: a title arriving between two queries would
   // otherwise shift the queue out of step and put the wrong terminator on a
   // reply.
   //
   // The scan carries its state between calls because a PTY read splits
   // wherever it likes, including between the two bytes of an `ST`.
   //
-  // Only the codes answered here are recorded. The scan sees every sequence,
-  // and one whose terminator is never claimed would sit in this list for the
-  // life of the session: a shell that retitles the window on every prompt
-  // would leak an entry per prompt.
-  var ANSWERED = { 4: 1, 10: 1, 11: 1, 12: 1, 104: 1, 110: 1, 111: 1, 112: 1 };
+  // Only record codes with handlers that need to consume a terminator.
+  var ANSWERED = { 4: 1, 10: 1, 11: 1, 12: 1, 52: 1, 104: 1, 110: 1, 111: 1, 112: 1 };
   var terminators = [];
   var inOsc = false, sawEsc = false, code = -1, readingCode = false;
   function scanTerminators(bytes) {
@@ -159,9 +156,10 @@ globalThis.__boot = function (cols, rows, scrollback, base) {
         // waiting to learn whether the `\` of an `ST` follows. Recording the
         // terminator on that `ESC` rather than on the `\` is what keeps this
         // scan in step with the handler when a read splits between the two.
-        if (b === 0x07 || b === 0x1b) {
-          if (ANSWERED[code]) { terminators.push({ code: code, bel: b === 0x07 }); }
-          inOsc = false; readingCode = false; code = -1; sawEsc = false;
+        var ended = b === 0x07 || b === 0x1b;
+        if (ended || b === 0x18 || b === 0x1a) {
+          if (ended && ANSWERED[code]) { terminators.push({ code: code, bel: b === 0x07 }); }
+          inOsc = false; readingCode = false; code = -1; sawEsc = b === 0x1b;
           continue;
         }
         if (readingCode) {
@@ -299,6 +297,17 @@ globalThis.__boot = function (cols, rows, scrollback, base) {
   [[110, FG], [111, BG], [112, CURSOR]].forEach(function (pair) {
     term.parser.registerOscHandler(pair[0], function () { tookBel(pair[0]); delete overrides[pair[1]]; return true; });
   });
+  term.parser.registerOscHandler(52, function (data) {
+    var bel = tookBel(52);
+    var parts = data.split(';', 3);
+    if (parts.length === 2) {
+      var response = osc52(parts[0], parts[1]);
+      if (typeof response === 'string') {
+        replies.push('\x1b]52;' + parts[0] + ';' + response + (bel ? '\x07' : '\x1b\\'));
+      }
+    }
+    return true;
+  });
 
   function drain() {
     // `_timers` grows while draining, so re-check rather than snapshotting.
@@ -321,6 +330,8 @@ globalThis.__boot = function (cols, rows, scrollback, base) {
       scanTerminators(bytes);
       term.write(bytes);
       drain();
+      // Discard terminators for payloads the parser rejected without calling a handler.
+      terminators.length = 0;
       return { bell_count: bellCount };
     },
 

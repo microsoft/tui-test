@@ -23,6 +23,7 @@
 
 use std::sync::{Arc, Mutex};
 
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use compact_str::{CompactString, ToCompactString};
 use rquickjs::{Context, Ctx, Function, Object, Runtime};
 
@@ -30,7 +31,8 @@ use crate::event::BellTracker;
 use crate::profile::{ColorSlot, Profile, Rgb};
 use crate::terminal::cell::{Attrs, Color, EmuCell, Hyperlink, UnderlineStyle, CONTINUATION};
 use crate::terminal::emu::{
-    ClipboardValidator, ColorTable, CursorShape, CursorStyle, Emulator, TerminalMode,
+    Clipboard, ClipboardType, ClipboardValidator, ColorTable, CursorShape, CursorStyle, Emulator,
+    TerminalMode,
 };
 
 const XTERM_BUNDLE: &str = include_str!("../../assets/xtermjs/xterm-headless.js");
@@ -140,6 +142,7 @@ pub struct XtermJsEmu {
     /// cause. Behind a lock because the reads that can fault take `&self`.
     fault: Mutex<Option<String>>,
     bells: BellTracker,
+    clipboard: Arc<Mutex<Clipboard>>,
     clipboard_validator: ClipboardValidator,
 }
 
@@ -192,6 +195,7 @@ impl XtermJsEmu {
         let scrollback = u32::try_from(profile.scrollback).unwrap_or(u32::MAX);
         let runtime = Runtime::new()?;
         let ctx = Context::full(&runtime)?;
+        let clipboard = Arc::new(Mutex::new(Clipboard::default()));
 
         ctx.with(|ctx| -> anyhow::Result<()> {
             // Shim first: the bundle reads `process`/`exports` while it
@@ -201,7 +205,27 @@ impl XtermJsEmu {
             ctx.eval::<(), _>(UNICODE11)?;
             ctx.eval::<(), _>(UNICODE11_CAPTURE)?;
             let boot: Function = ctx.globals().get("__boot")?;
-            let emu: Object = boot.call((cols, rows, scrollback, base.clone()))?;
+            let clipboard = Arc::clone(&clipboard);
+            let osc52 = Function::new(ctx.clone(), move |selector: String, payload: String| {
+                let target = match selector.as_str() {
+                    "c" => ClipboardType::Clipboard,
+                    "p" | "s" => ClipboardType::Selection,
+                    _ => return None,
+                };
+                let mut clipboard = clipboard
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                if payload == "?" {
+                    return Some(BASE64.encode(clipboard.get(target)));
+                }
+                if let Ok(bytes) = BASE64.decode(payload) {
+                    if let Ok(text) = String::from_utf8(bytes) {
+                        clipboard.set(target, text);
+                    }
+                }
+                None
+            })?;
+            let emu: Object = boot.call((cols, rows, scrollback, base.clone(), osc52))?;
             ctx.globals().set("__emu", emu)?;
             Ok(())
         })?;
@@ -214,7 +238,8 @@ impl XtermJsEmu {
             profile: *profile,
             fault: Mutex::new(None),
             bells,
-            clipboard_validator: ClipboardValidator::unsupported(),
+            clipboard,
+            clipboard_validator: ClipboardValidator::new(),
         };
         emu.sync_size();
         Ok(emu)
@@ -433,6 +458,23 @@ impl Emulator for XtermJsEmu {
 
     fn take_pending_writes(&mut self) -> Vec<u8> {
         self.call::<String>("takeReplies").into_bytes()
+    }
+
+    fn clipboard(&self, clipboard: ClipboardType) -> anyhow::Result<String> {
+        Ok(self
+            .clipboard
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(clipboard)
+            .to_owned())
+    }
+
+    fn clipboard_revision(&self, clipboard: ClipboardType) -> anyhow::Result<u64> {
+        Ok(self
+            .clipboard
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .revision(clipboard))
     }
 
     fn mode(&self, mode: TerminalMode) -> bool {
@@ -694,6 +736,13 @@ mod tests {
         assert_eq!(bells.count(), 1);
     }
 
+    #[test]
+    fn canceled_clipboard_sequence_does_not_change_the_next_query_terminator() {
+        let mut emu = XtermJsEmu::new(10, 2, &Profile::default()).expect("create emulator");
+        emu.process(b"\x1b]52;c;eA==\x18\x1b]52;c;?\x07");
+        assert_eq!(emu.take_pending_writes(), b"\x1b]52;c;\x07");
+    }
+
     crate::emulator_conformance_tests!(
         |cols, rows, profile| {
             Box::new(XtermJsEmu::new(cols, rows, profile).expect("create xterm.js emulator"))
@@ -706,8 +755,6 @@ mod tests {
             // `isAttributeDefault()`, and the color is absent from the line's
             // extended attributes while remaining in the current SGR state.
             crate::terminal::conformance::Divergence::UnderlineColorNeedsAStyle,
-            // Clipboard access is unavailable.
-            crate::terminal::conformance::Divergence::ClipboardUnsupported,
             // xterm.js has no Kitty keyboard protocol implementation at all:
             // the bundle contains no handler for `CSI > u`, `CSI = u`, or
             // `CSI < u`, so the modes a child pushes are parsed and dropped.

@@ -349,18 +349,11 @@ impl Clipboard {
 #[derive(Default)]
 struct ClipboardValidation {
     fault: Option<String>,
-    unsupported: bool,
 }
 
 impl Perform for ClipboardValidation {
     fn osc_dispatch(&mut self, params: &[&[u8]], _bell_terminated: bool) {
         if params.first().copied() != Some(b"52") {
-            return;
-        }
-        if self.unsupported {
-            if self.fault.is_none() {
-                self.fault = Some("clipboard access is unavailable".to_string());
-            }
             return;
         }
         let selection = params.get(1).copied().unwrap_or_default();
@@ -384,17 +377,6 @@ impl ClipboardValidator {
         Self {
             parser: Parser::new(),
             state: ClipboardValidation::default(),
-        }
-    }
-
-    #[cfg(feature = "xtermjs")]
-    pub(crate) fn unsupported() -> Self {
-        Self {
-            parser: Parser::new(),
-            state: ClipboardValidation {
-                unsupported: true,
-                ..Default::default()
-            },
         }
     }
 

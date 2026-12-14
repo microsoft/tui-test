@@ -31,9 +31,6 @@ pub enum Divergence {
     /// cell vocabulary across an `SGR 24` that turns the underline off.
     UnderlineColorNeedsAStyle,
 
-    /// Clipboard access is unavailable.
-    ClipboardUnsupported,
-
     /// The backend reports a hyperlink's URI but not its `id=` parameter.
     ///
     /// Nothing about where the link points is lost. What is lost is being
@@ -119,11 +116,6 @@ macro_rules! emulator_conformance_tests {
                 .into_iter()
                 .map(|r| r.trim_end().to_string())
                 .collect()
-        }
-
-        fn conformance_clipboard_unsupported() -> bool {
-            CONFORMANCE_DIVERGENCES
-                .contains(&$crate::terminal::conformance::Divergence::ClipboardUnsupported)
         }
 
         #[test]
@@ -1135,36 +1127,13 @@ macro_rules! emulator_conformance_tests {
             );
         }
 
-        /// Clipboard availability is explicit: supported backends start with
-        /// an empty value, while unsupported ones return an error.
         #[test]
-        fn conformance_clipboard_support_is_explicit() {
+        fn conformance_clipboard_starts_empty() {
             use $crate::terminal::emu::ClipboardType;
             let e = conformance_emu(10, 4, 100);
-            let clipboard = e.clipboard(ClipboardType::Clipboard);
-            let revision = e.clipboard_revision(ClipboardType::Clipboard);
-            if conformance_clipboard_unsupported() {
-                assert!(
-                    clipboard.is_err(),
-                    "an unsupported backend must return an error"
-                );
-                assert!(
-                    revision.is_err(),
-                    "an unsupported backend must not report a clipboard revision"
-                );
-                let mut e = e;
-                e.process(b"\x1b]52;c;?\x07");
-                let fault = e
-                    .fault()
-                    .expect("using OSC 52 on an unsupported backend must fault");
-                assert!(fault.contains("unavailable"), "unexpected fault: {fault}");
-            } else {
-                assert_eq!(
-                    clipboard.expect("clipboard support"),
-                    "",
-                    "a supported backend starts with an empty clipboard"
-                );
-                assert_eq!(revision.expect("clipboard revision support"), 0);
+            for target in [ClipboardType::Clipboard, ClipboardType::Selection] {
+                assert_eq!(e.clipboard(target).expect("clipboard support"), "");
+                assert_eq!(e.clipboard_revision(target).expect("clipboard revision support"), 0);
             }
         }
 
@@ -1176,9 +1145,6 @@ macro_rules! emulator_conformance_tests {
         fn conformance_osc_52_round_trips_clipboard_text() {
             use $crate::terminal::emu::ClipboardType;
             let mut e = conformance_emu(10, 4, 100);
-            if conformance_clipboard_unsupported() {
-                return;
-            }
             let _ = e.take_pending_writes();
 
             assert_eq!(
@@ -1214,9 +1180,6 @@ macro_rules! emulator_conformance_tests {
         fn conformance_osc_52_empty_payload_clears_clipboard() {
             use $crate::terminal::emu::ClipboardType;
             let mut e = conformance_emu(10, 4, 100);
-            if conformance_clipboard_unsupported() {
-                return;
-            }
 
             e.process(b"\x1b]52;c;a2VlcCBtZQ==\x07");
             assert_eq!(
@@ -1240,9 +1203,6 @@ macro_rules! emulator_conformance_tests {
         fn conformance_osc_52_invalid_base64_is_ignored() {
             use $crate::terminal::emu::ClipboardType;
             let mut e = conformance_emu(10, 4, 100);
-            if conformance_clipboard_unsupported() {
-                return;
-            }
 
             e.process(b"\x1b]52;c;a2VlcCBtZQ==\x07");
             e.process(b"\x1b]52;c;%%%\x07");
@@ -1259,9 +1219,6 @@ macro_rules! emulator_conformance_tests {
         #[test]
         fn conformance_osc_52_unsupported_selection_records_a_fault() {
             let mut e = conformance_emu(10, 4, 100);
-            if conformance_clipboard_unsupported() {
-                return;
-            }
 
             e.process(b"\x1b]52;0;Y3V0IGJ1ZmZlcg==\x07");
             let fault = e.fault().expect("unsupported selection must fault");
@@ -1277,9 +1234,6 @@ macro_rules! emulator_conformance_tests {
         fn conformance_osc_52_selection_is_separate_and_preserves_terminator() {
             use $crate::terminal::emu::ClipboardType;
             let mut e = conformance_emu(10, 4, 100);
-            if conformance_clipboard_unsupported() {
-                return;
-            }
             let _ = e.take_pending_writes();
 
             e.process(b"\x1b]52;c;Y2xpcGJvYXJk\x07");
@@ -1308,9 +1262,6 @@ macro_rules! emulator_conformance_tests {
         fn conformance_osc_52_sequences_can_span_process_calls() {
             use $crate::terminal::emu::ClipboardType;
             let mut e = conformance_emu(10, 4, 100);
-            if conformance_clipboard_unsupported() {
-                return;
-            }
             let _ = e.take_pending_writes();
 
             e.process(b"\x1b]52;c;c3");

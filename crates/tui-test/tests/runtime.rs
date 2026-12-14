@@ -2101,23 +2101,34 @@ fn clipboard_getter_and_change_wait_track_osc_52() {
 
 #[cfg(feature = "xtermjs")]
 #[test]
-fn unsupported_clipboard_getter_returns_an_error() {
+fn xtermjs_clipboard_getter_and_change_wait_track_osc_52() {
     let registry = SessionRegistry::default();
-    let session = registry.session("clipboard-unsupported");
+    let session = registry.session("xtermjs-clipboard");
     session
         .open(OpenOptions {
             backend: tui_test::Backend::Xtermjs,
-            wait_ready: Some(false),
             ..OpenOptions::default()
         })
         .expect("open xterm.js terminal");
-
-    let error = session
-        .execute(Operation::GetClipboard)
-        .expect_err("xterm.js clipboard must be unsupported");
-    assert_eq!(error.kind, ErrorKind::Internal);
-    assert!(error.message.contains("unavailable"));
-
+    session
+        .execute(Operation::Submit {
+            data: Some(clipboard_command("Y2hhbmdlZA==")),
+        })
+        .expect("submit clipboard write");
+    session
+        .execute(Operation::WaitCommand {
+            timeout_ms: Some(30_000),
+        })
+        .expect("terminal stays usable after a clipboard write");
+    session
+        .execute(Operation::WaitClipboard {
+            timeout_ms: Some(5_000),
+        })
+        .expect("observe the clipboard change");
+    assert!(matches!(
+        session.execute(Operation::GetClipboard).expect("read clipboard"),
+        OperationResult::Clipboard(value) if value == "changed"
+    ));
     session.close().expect("close terminal");
 }
 
