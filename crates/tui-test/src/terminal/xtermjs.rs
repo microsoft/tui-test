@@ -23,7 +23,6 @@
 
 use std::sync::{Arc, Mutex};
 
-use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use compact_str::{CompactString, ToCompactString};
 use rquickjs::{Context, Ctx, Function, Object, Runtime};
 
@@ -37,6 +36,7 @@ use crate::terminal::emu::{
 
 const XTERM_BUNDLE: &str = include_str!("../../assets/xtermjs/xterm-headless.js");
 const UNICODE11: &str = include_str!("../../assets/xtermjs/addon-unicode11.js");
+const CLIPBOARD: &str = include_str!("../../assets/xtermjs/addon-clipboard.js");
 const SHIM: &str = include_str!("../../assets/xtermjs/shim.js");
 
 /// The unicode11 addon is UMD and publishes itself by *replacing*
@@ -44,6 +44,19 @@ const SHIM: &str = include_str!("../../assets/xtermjs/shim.js");
 /// it back before `__boot` runs also leaves `exports.Terminal`, which the shim
 /// set up, untouched.
 const UNICODE11_CAPTURE: &str = "globalThis.__unicode11 = module.exports.Unicode11Addon;";
+
+/// The clipboard addon publishes itself the same way.
+const CLIPBOARD_CAPTURE: &str = "globalThis.__clipboard = module.exports.ClipboardAddon;";
+
+/// The session clipboard an OSC 52 selector names, if any. Other selectors
+/// are left alone here and reported by the shared [`ClipboardValidator`].
+fn clipboard_target(selection: &str) -> Option<ClipboardType> {
+    match selection {
+        "c" => Some(ClipboardType::Clipboard),
+        "p" | "s" => Some(ClipboardType::Selection),
+        _ => None,
+    }
+}
 
 /// Ints per cell in the packed `meta` array, mirroring `pack()` in the shim.
 const STRIDE: usize = 7;
@@ -204,28 +217,41 @@ impl XtermJsEmu {
             ctx.eval::<(), _>(XTERM_BUNDLE)?;
             ctx.eval::<(), _>(UNICODE11)?;
             ctx.eval::<(), _>(UNICODE11_CAPTURE)?;
+            ctx.eval::<(), _>(CLIPBOARD)?;
+            ctx.eval::<(), _>(CLIPBOARD_CAPTURE)?;
             let boot: Function = ctx.globals().get("__boot")?;
-            let clipboard = Arc::clone(&clipboard);
-            let osc52 = Function::new(ctx.clone(), move |selector: String, payload: String| {
-                let target = match selector.as_str() {
-                    "c" => ClipboardType::Clipboard,
-                    "p" | "s" => ClipboardType::Selection,
-                    _ => return None,
-                };
-                let mut clipboard = clipboard
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                if payload == "?" {
-                    return Some(BASE64.encode(clipboard.get(target)));
-                }
-                if let Ok(bytes) = BASE64.decode(payload) {
-                    if let Ok(text) = String::from_utf8(bytes) {
-                        clipboard.set(target, text);
+
+            // The addon's `IClipboardProvider`. Both calls are synchronous, so
+            // the addon finishes with OSC 52 inside the `feed()` that carried it.
+            let provider = Object::new(ctx.clone())?;
+            let store = Arc::clone(&clipboard);
+            provider.set(
+                "readText",
+                Function::new(ctx.clone(), move |selection: String| {
+                    clipboard_target(&selection)
+                        .map(|target| {
+                            store
+                                .lock()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                                .get(target)
+                                .to_owned()
+                        })
+                        .unwrap_or_default()
+                })?,
+            )?;
+            let store = Arc::clone(&clipboard);
+            provider.set(
+                "writeText",
+                Function::new(ctx.clone(), move |selection: String, text: String| {
+                    if let Some(target) = clipboard_target(&selection) {
+                        store
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .set(target, text);
                     }
-                }
-                None
-            })?;
-            let emu: Object = boot.call((cols, rows, scrollback, base.clone(), osc52))?;
+                })?,
+            )?;
+            let emu: Object = boot.call((cols, rows, scrollback, base.clone(), provider))?;
             ctx.globals().set("__emu", emu)?;
             Ok(())
         })?;
@@ -736,13 +762,6 @@ mod tests {
         assert_eq!(bells.count(), 1);
     }
 
-    #[test]
-    fn canceled_clipboard_sequence_does_not_change_the_next_query_terminator() {
-        let mut emu = XtermJsEmu::new(10, 2, &Profile::default()).expect("create emulator");
-        emu.process(b"\x1b]52;c;eA==\x18\x1b]52;c;?\x07");
-        assert_eq!(emu.take_pending_writes(), b"\x1b]52;c;\x07");
-    }
-
     crate::emulator_conformance_tests!(
         |cols, rows, profile| {
             Box::new(XtermJsEmu::new(cols, rows, profile).expect("create xterm.js emulator"))
@@ -755,6 +774,10 @@ mod tests {
             // `isAttributeDefault()`, and the color is absent from the line's
             // extended attributes while remaining in the current SGR state.
             crate::terminal::conformance::Divergence::UnderlineColorNeedsAStyle,
+            // `@xterm/addon-clipboard` clears the target when a payload is not
+            // valid base64, and always ends its query reply with `BEL`.
+            crate::terminal::conformance::Divergence::Osc52InvalidPayloadClears,
+            crate::terminal::conformance::Divergence::Osc52RepliesWithBel,
             // xterm.js has no Kitty keyboard protocol implementation at all:
             // the bundle contains no handler for `CSI > u`, `CSI = u`, or
             // `CSI < u`, so the modes a child pushes are parsed and dropped.
