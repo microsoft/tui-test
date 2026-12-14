@@ -282,6 +282,11 @@ impl Engine {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn set_test_session(&self, session: TerminalSession) {
+        *self.write_session() = Some(session);
+    }
+
     pub fn execute(&self, operation: Operation) -> Result<OperationResult, TuiTestError> {
         self.execute_with_context(operation, ExecutionContext::default())
     }
@@ -532,15 +537,20 @@ impl Engine {
                 Ok(OperationResult::Unit)
             }
             Operation::Resize { cols, rows } => {
-                let result = self.with_session(|session| {
-                    dispatch(
+                self.with_session(|session| {
+                    let result = dispatch(
                         session,
                         Operation::Resize { cols, rows },
                         &mut metadata.input,
                         cancelled,
-                    )
-                });
-                if result.is_ok() {
+                    );
+                    // A reply write can fail after the PTY and grid accept the size.
+                    let (cols, rows) = session
+                        .state
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .emu
+                        .size();
                     if let Some(spec) = self
                         .spawn_spec
                         .lock()
@@ -549,8 +559,8 @@ impl Engine {
                     {
                         spec.resize(cols, rows);
                     }
-                }
-                result
+                    result
+                })
             }
             other => self
                 .with_session(|session| dispatch(session, other, &mut metadata.input, cancelled)),
@@ -4729,6 +4739,61 @@ mod tests {
             assert_eq!((options.cols, options.rows), (80, 24));
         }
         engine.execute(Operation::Close).unwrap();
+    }
+
+    #[test]
+    #[cfg(feature = "ghostty")]
+    fn resize_reply_failure_preserves_restart_dimensions() {
+        struct FailedReplyWriter;
+
+        impl std::io::Write for FailedReplyWriter {
+            fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::BrokenPipe,
+                    "test reply write failed",
+                ))
+            }
+
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let engine = Engine::new(
+            "resize-reply-failure".into(),
+            Arc::new(Logger::disabled()),
+            PathBuf::new(),
+        );
+        let mut options = sleeping_program(false);
+        options.backend = crate::Backend::Ghostty;
+        engine.execute(Operation::Run(options)).unwrap();
+        let native_writer = {
+            let guard = engine.lock_session();
+            let session = guard.as_ref().unwrap();
+            let mut state = session.state.lock().unwrap();
+            state.emu.process(b"\x1b[?2048h");
+            state.emu.take_pending_writes();
+            session.pty.replace_test_writer(Box::new(FailedReplyWriter))
+        };
+        let error = engine
+            .execute(Operation::Resize { cols: 90, rows: 30 })
+            .unwrap_err();
+        assert!(error.message.contains("test reply write failed"), "{error}");
+        let OperationResult::State(state) = engine.execute(Operation::State).unwrap() else {
+            panic!("expected state");
+        };
+        assert_eq!((state.cols, state.rows), (90, 30));
+        engine
+            .execute(Operation::Restart {
+                graceful_timeout_ms: 0,
+            })
+            .unwrap();
+        drop(native_writer);
+        let OperationResult::State(state) = engine.execute(Operation::State).unwrap() else {
+            panic!("expected state");
+        };
+        engine.execute(Operation::Close).unwrap();
+        assert_eq!((state.cols, state.rows), (90, 30));
     }
 
     #[test]

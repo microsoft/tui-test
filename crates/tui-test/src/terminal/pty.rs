@@ -284,8 +284,11 @@ impl Pty {
     }
 
     #[cfg(test)]
-    pub(crate) fn replace_test_writer(&self, writer: Box<dyn Write + Send>) {
-        *self.writer.lock().unwrap() = Some(writer);
+    pub(crate) fn replace_test_writer(
+        &self,
+        writer: Box<dyn Write + Send>,
+    ) -> Option<Box<dyn Write + Send>> {
+        self.writer.lock().unwrap().replace(writer)
     }
 
     pub fn write(&self, mut data: &[u8]) -> std::io::Result<()> {

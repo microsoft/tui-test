@@ -8,7 +8,34 @@ import { Header } from "tar";
 import { unzipSync } from "fflate";
 import * as packages from "./package-native.mjs";
 import * as elf from "./check-native-elf.mjs";
-import { createFixture, libraryFixture, targets } from "./release-fixtures.mjs";
+import { createFixture, executableFixture, libraryFixture, targets } from "./release-fixtures.mjs";
+
+test("Linux executable validation distinguishes static PIE and bounds ELF tables", () => {
+  const target = "x86_64-unknown-linux-gnu";
+  const pie = Buffer.concat([executableFixture(target), Buffer.alloc(32)]);
+  pie.writeUInt16LE(3, 16);
+  pie.writeUInt32LE(2, 64);
+  pie.writeBigUInt64LE(128n, 72);
+  pie.writeBigUInt64LE(32n, 96);
+  pie.writeBigUInt64LE(0x6ffffffbn, 128);
+  pie.writeBigUInt64LE(0x08000000n, 136);
+  packages.validateExecutable(pie, target);
+  for (const change of [
+    data => data.writeBigUInt64LE(0n, 136),
+    data => data.writeBigUInt64LE(0n, 128),
+    data => data.writeBigUInt64LE(0n, 24),
+    data => data.writeBigUInt64LE(2n ** 63n, 32),
+    data => data.writeUInt16LE(55, 54),
+    data => data.writeUInt16LE(2, 56),
+    data => data.writeBigUInt64LE(2n ** 63n, 72),
+    data => data.writeBigUInt64LE(33n, 96),
+  ]) {
+    const invalid = Buffer.from(pie);
+    change(invalid);
+    assert.throws(() => packages.validateExecutable(invalid, target), /Executable format or architecture/);
+  }
+  assert.throws(() => packages.validateExecutable(pie.subarray(0, 63), target), /Executable format or architecture/);
+});
 
 test("CLI tar and ZIP archives preserve the binary and complete license notices", async t => {
   const fixture = createFixture(t);
