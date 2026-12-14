@@ -418,6 +418,9 @@ impl Session {
                 .state
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if self.shell == Some(Shell::Bash) && data.iter().any(|b| matches!(b, b'\r' | b'\n')) {
+                st.tracker.note_bash_submission();
+            }
             if !st.tracker.executing() {
                 let started_count = st.tracker.started_count();
                 st.awaiting_start = Some(started_count);

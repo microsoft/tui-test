@@ -1,6 +1,6 @@
 ---
 name: tui-test
-description: "Control, inspect, test, and record real terminal apps with the tui-test CLI or its Rust, Python, and JavaScript APIs. Use for shells, TUI apps, text and style locators, keyboard or mouse input, terminal state, clipboard waits, screenshots, recordings, snapshots, and live terminal sessions."
+description: "Control, inspect, test, and record real terminal apps with the tui-test CLI or its Rust, Python, JavaScript, and Go APIs. Use for shells, TUI apps, text and style locators, keyboard or mouse input, terminal state, clipboard waits, screenshots, recordings, snapshots, and live terminal sessions."
 ---
 
 # tui-test
@@ -16,6 +16,7 @@ Use `tui-test` to control and test a real terminal.
 | Python code | `tui_test` | [Python](references/python.md) |
 | JavaScript or TypeScript | `@microsoft/tui-test` | [JavaScript](references/javascript.md) |
 | Rust code | `tui-test-rs` | [Rust](references/rust.md) |
+| Go code | `github.com/microsoft/tui-test/bindings/go` | [Go](references/go.md) |
 | Common tasks | Current project language | [Recipes](references/recipes.md) |
 
 Use the library that matches the project. Use the CLI when the terminal must persist across separate commands or be watched with `monitor`.
@@ -74,6 +75,31 @@ try {
 }
 ```
 
+## Go
+
+```go
+package app_test
+
+import (
+    "testing"
+
+    tuitest "github.com/microsoft/tui-test/bindings/go"
+    "github.com/microsoft/tui-test/bindings/go/tuitesttest"
+)
+
+func TestApp(t *testing.T) {
+    terminal := tuitesttest.New(t, tuitesttest.Options{Program: "my-app"})
+    if err := terminal.GetByText("Ready", tuitest.TextSelectorOptions{}).
+        Expect(tuitest.LocatorExpectOptions{}); err != nil {
+        t.Fatal(err)
+    }
+    if err := terminal.GetByText("Continue", tuitest.TextSelectorOptions{}).
+        Click(tuitest.LocatorClickOptions{}); err != nil {
+        t.Fatal(err)
+    }
+}
+```
+
 ## Locators
 
 Use text and style locators for visible terminal state.
@@ -90,22 +116,25 @@ await save.click()
 ```
 
 - Use `first()`, `last()`, `nth()`, or `unique()` before an action when text repeats.
-- Use `get_by_style()` or `getByStyle()` for colors and attributes.
+- Use `get_by_style()`, `getByStyle()`, or `GetByStyle()` for colors and attributes.
 - Use `direction="within"`, `"after"`, or `"before"` for relative matches.
 - Use `locations()` or `count()` for immediate reads.
 - Use `wait()`, `expect()`, or `click()` when the app may still be changing.
+
+Go uses exported names such as `GetByText`, `Unique`, and `Expect`.
+Its terminal operations are synchronous; pass option structs and check returned errors.
 
 ## Wait for state
 
 | Need | Use |
 | --- | --- |
-| Visible or hidden text | Locator `wait()` or `expect()` |
-| Submitted command finished | `wait command`, `wait_command()`, `waitCommand()` |
-| Program exited | `wait exit`, `wait_exit()`, `waitExit()` |
-| Shell prompt ready | `wait ready`, `wait_ready()`, `waitReady()` |
-| Screen stopped changing | `wait idle`, `wait_idle()`, `waitIdle()` |
-| Clipboard changed or matched | `wait clipboard`, `wait_clipboard()`, `waitClipboard()` |
-| Bell fired | `wait bell`, `wait_bell()`, `waitBell()` |
+| Visible or hidden text | Locator `wait()`, `expect()`, `Wait()`, or `Expect()` |
+| Submitted command finished | `wait command`, `wait_command()`, `waitCommand()`, `WaitCommand()` |
+| Program exited | `wait exit`, `wait_exit()`, `waitExit()`, `WaitExit()` |
+| Shell prompt ready | `wait ready`, `wait_ready()`, `waitReady()`, `WaitReady()` |
+| Screen stopped changing | `wait idle`, `wait_idle()`, `waitIdle()`, `WaitIdle()` |
+| Clipboard changed or matched | `wait clipboard`, `wait_clipboard()`, `waitClipboard()`, `WaitClipboard()` |
+| Bell fired | `wait bell`, `wait_bell()`, `waitBell()`, `WaitBell()` |
 
 Do not use a fixed sleep when a wait can describe the state.
 
@@ -116,7 +145,7 @@ Do not use a fixed sleep when a wait can describe the state.
 - Assert the exit code separately from visible text.
 - Keep the shell, terminal size, cwd, environment, and timeouts explicit when they affect output.
 - Use semantic mouse buttons: `left`, `middle`, or `right`.
-- Close every session. Prefer the Python and JavaScript test helpers.
+- Close every session. Prefer the Python, JavaScript, and Go test helpers.
 
 ## Capture output
 
@@ -135,4 +164,5 @@ For a failed assertion that must be understood offline, add `--failure-artifacts
 - [Python](references/python.md)
 - [JavaScript](references/javascript.md)
 - [Rust](references/rust.md)
+- [Go](references/go.md)
 - [Recipes](references/recipes.md)

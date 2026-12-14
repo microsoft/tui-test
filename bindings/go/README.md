@@ -3,7 +3,7 @@
 Control, inspect, test, and record terminal apps from Go 1.26 or newer.
 
 ```sh
-go get github.com/microsoft/tui-test/bindings/go@v0.1.1
+go get github.com/microsoft/tui-test/bindings/go@v0.1.2
 go run github.com/microsoft/tui-test/bindings/go/examples/smoke
 ```
 

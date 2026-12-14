@@ -6,7 +6,7 @@ import os
 import sys
 from typing import Any, Dict, Mapping, Optional
 
-VERSION = "0.1.1"
+VERSION = "0.1.2"
 
 DEFAULT_COLS = 80
 DEFAULT_ROWS = 30
