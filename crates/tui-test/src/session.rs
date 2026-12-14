@@ -409,6 +409,10 @@ impl Session {
     pub fn resize(&self, cols: u16, rows: u16) -> Result<(), crate::api::TuiTestError> {
         validate_size(cols, rows)?;
         self.logger.event(&format!("resize {cols}x{rows}"));
+        let _delivery = self
+            .reply_delivery
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut state = self
             .state
             .lock()
@@ -419,8 +423,9 @@ impl Session {
             crate::api::TuiTestError::internal(format!("failed to resize PTY: {error}"))
         })?;
         resize_emulator_and_record(&mut state, &self.recorder, cols, rows);
+        let pending = state.emu.take_pending_writes();
         drop(state);
-        flush_replies(&self.state, &self.pty, &self.logger, &self.reply_delivery)
+        write_replies(&pending, &self.pty, &self.logger)
     }
 
     pub fn scroll(&self, target: crate::api::ScrollTarget) -> Result<(), crate::api::TuiTestError> {
@@ -887,12 +892,23 @@ fn flush_replies(
     reply_delivery: &Mutex<()>,
 ) -> Result<(), crate::api::TuiTestError> {
     deliver_replies(state, reply_delivery, |pending| {
-        logger.reply(pending);
-        pty.write(pending).map_err(|error| {
-            let message = format!("failed to write terminal reply: {error}");
-            logger.event(&message);
-            crate::api::TuiTestError::internal(message)
-        })
+        write_replies(pending, pty, logger)
+    })
+}
+
+fn write_replies(
+    pending: &[u8],
+    pty: &Pty,
+    logger: &Logger,
+) -> Result<(), crate::api::TuiTestError> {
+    if pending.is_empty() {
+        return Ok(());
+    }
+    logger.reply(pending);
+    pty.write(pending).map_err(|error| {
+        let message = format!("failed to write terminal reply: {error}");
+        logger.event(&message);
+        crate::api::TuiTestError::internal(message)
     })
 }
 
@@ -1322,6 +1338,31 @@ mod tests {
         assert!(matches!(overtook, Err(mpsc::RecvTimeoutError::Timeout)));
         assert_eq!(written_rx.recv().unwrap(), b"\x1b[2;3R");
         assert_eq!(written_rx.recv().unwrap(), b"\x1b[4;5R");
+    }
+
+    #[test]
+    fn resize_waits_for_reply_delivery_before_changing_the_grid() {
+        let session = reply_session();
+        let delivery = session.reply_delivery.lock().unwrap();
+        let (started_tx, started_rx) = mpsc::channel();
+        let resizing = session.clone();
+        let resizing = std::thread::spawn(move || {
+            started_tx.send(()).unwrap();
+            resizing.resize(90, 25)
+        });
+        started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        let deadline = Instant::now() + Duration::from_millis(100);
+        let size = loop {
+            let size = session.state.lock().unwrap().emu.size();
+            if size != (80, 24) || Instant::now() >= deadline {
+                break size;
+            }
+            std::thread::yield_now();
+        };
+        drop(delivery);
+        resizing.join().unwrap().unwrap();
+        session.kill();
+        assert_eq!(size, (80, 24), "resize ran before owning reply delivery");
     }
 
     #[test]
