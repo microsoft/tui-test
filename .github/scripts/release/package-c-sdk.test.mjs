@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
@@ -93,10 +94,37 @@ test("bundle assembly accepts matching executables on every target, including Li
     if (target.includes("linux")) {
       cli.writeUInt16LE(3, 16);
       await bundleEntries(f.root, target, sdk, cli);
-    } else {
-      await assert.rejects(bundleEntries(f.root, target, sdk, libraryFixture(target)),
-        /Executable format or architecture/);
     }
+    await assert.rejects(bundleEntries(f.root, target, sdk, libraryFixture(target)),
+      /Executable format or architecture/);
+  }
+});
+
+test("Linux bundles accept real PIE executables but reject shared libraries", {
+  skip: process.platform !== "linux",
+}, async t => {
+  const f = fixture(t);
+  const target = { x64: "x86_64", arm64: "aarch64" }[process.arch] + "-unknown-linux-gnu";
+  const binaries = [];
+  for (const [name, flags] of [
+    ["library.so", ["-shared", "-fPIC"]],
+    ["cli", ["-fPIE", "-pie"]],
+    ["static-cli", ["-static-pie"]],
+  ]) {
+    const output = path.join(f.root, name);
+    execFileSync("cc", ["-x", "c", "-", ...flags, "-o", output], {
+      input: "int main(void) { return 0; }\n",
+    });
+    const data = fs.readFileSync(output);
+    assert.equal(data.readUInt16LE(16), 3, `${name} must exercise ET_DYN validation`);
+    binaries.push(data);
+  }
+  const [library, ...executables] = binaries;
+  const sdk = archiveBytes(sdkEntries(f.root, target, library));
+  await assert.rejects(bundleEntries(f.root, target, sdk, library), /Executable format or architecture/);
+  for (const cli of executables) {
+    const bundle = await bundleEntries(f.root, target, sdk, cli);
+    assert.deepEqual(bundle.entries.get(bundle.executable), cli);
   }
 });
 

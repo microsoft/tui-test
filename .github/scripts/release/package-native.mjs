@@ -35,12 +35,40 @@ export function validateExecutable(data, target) {
   validateBinary(data, target, true);
 }
 
+function isElfPie(data) {
+  if (data.length < 64 || data.readBigUInt64LE(24) === 0n) return false;
+  const offset = data.readBigUInt64LE(32);
+  const stride = data.readUInt16LE(54);
+  const count = data.readUInt16LE(56);
+  if (stride < 56 || offset + BigInt(stride * count) > BigInt(data.length)) return false;
+  for (let i = 0; i < count; i++) {
+    const header = Number(offset) + i * stride;
+    const type = data.readUInt32LE(header);
+    if (type !== 2 && type !== 3) continue;
+    const start = data.readBigUInt64LE(header + 8);
+    const size = data.readBigUInt64LE(header + 32);
+    if (start + size > BigInt(data.length)) return false;
+    // Dynamic PIE has PT_INTERP; static PIE instead declares DF_1_PIE.
+    if (type === 3 && size > 1n) return true;
+    if (type === 2) {
+      for (let entry = Number(start); entry + 16 <= Number(start + size); entry += 16) {
+        const tag = data.readBigUInt64LE(entry);
+        if (tag === 0n) break;
+        if (tag === 0x6ffffffbn && (data.readBigUInt64LE(entry + 8) & 0x08000000n) !== 0n) return true;
+      }
+    }
+  }
+  return false;
+}
+
 function validateBinary(data, target, executable) {
   const arm = target.startsWith("aarch64-");
   let valid = false;
   if (target.includes("linux")) {
     valid = data.length >= 20 && data.subarray(0, 6).equals(Buffer.from("\x7fELF\x02\x01"))
-      && (executable ? [2, 3].includes(data.readUInt16LE(16)) : data.readUInt16LE(16) === 3)
+      && (executable
+        ? data.readUInt16LE(16) === 2 || (data.readUInt16LE(16) === 3 && isElfPie(data))
+        : data.readUInt16LE(16) === 3)
       && data.readUInt16LE(18) === (arm ? 183 : 62);
   } else if (target.includes("apple")) {
     valid = data.length >= 16 && data.readUInt32LE(0) === 0xfeedfacf
