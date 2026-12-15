@@ -688,6 +688,10 @@ jobs:
             tui-test
           )
 
+          if [[ "$npm_tag" == nightly ]]; then
+            node .github/scripts/release/check-npm-nightly.mjs "$version" "${packages[@]}"
+          fi
+
           for package in "${packages[@]}"; do
             name="@microsoft/$package"
             tarball="$GITHUB_WORKSPACE/npm-packages/microsoft-${package}-${version}.tgz"
