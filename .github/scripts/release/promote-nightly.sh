@@ -2,7 +2,8 @@
 set -euo pipefail
 
 ref=refs/tags/nightly
-previous=$(git ls-remote --refs origin "$ref" | cut -f1)
+remote_ref() { git ls-remote --refs origin "$ref" | cut -f1; }
+previous=$(remote_ref)
 backup=
 previous_id=
 if [[ -n "$previous" ]]; then
@@ -27,12 +28,36 @@ notes="Built from $GITHUB_SHA.
 | Rust | \`cargo add tui-test-rs@=$RELEASE_TAG\` |
 | Go | \`go get github.com/microsoft/tui-test/bindings/go@v$RELEASE_TAG\` |"
 
-ref_moved=false
+push_attempted=false
+publish_attempted=false
 restore_release=false
+retire_backup() {
+  if [[ -n "$backup" ]]; then
+    # Delete only the old GitHub release, never its immutable Go module tag.
+    gh release delete "$backup" --yes || echo "::warning::Nightly is live; previous release remains at $backup"
+  fi
+}
 rollback() {
   trap - ERR INT TERM
-  if $ref_moved; then
-    git push --force-with-lease="$ref:$commit" origin "$previous:$ref" || exit 1
+  # A transport error does not tell us whether the server applied the write.
+  # Leave both releases available for recovery if the state cannot be verified.
+  if $publish_attempted; then
+    state=$(gh api "repos/{owner}/{repo}/releases/$draft_id" --jq '[.tag_name, (.draft|tostring)] | join(":")') || exit 1
+    if [[ "$state" == nightly:false ]]; then
+      retire_backup
+      exit 0
+    fi
+  fi
+  if $push_attempted; then
+    current=$(remote_ref) || exit 1
+    if [[ "$current" == "$commit" && "$current" != "$previous" ]]; then
+      git push --force-with-lease="$ref:$commit" origin "$previous:$ref" || {
+        current=$(remote_ref) && [[ "$current" == "$previous" ]] || exit 1
+      }
+    elif [[ "$current" != "$previous" ]]; then
+      echo "Another writer moved $ref; refusing to restore it" >&2
+      exit 1
+    fi
   fi
   if $restore_release; then
     gh api --method PATCH "repos/{owner}/{repo}/releases/$previous_id" \
@@ -50,15 +75,9 @@ if [[ -n "$backup" ]]; then
   restore_release=true
   gh release edit nightly --tag "$backup" --verify-tag --latest=false
 fi
+push_attempted=true
 git push --force-with-lease="$ref:$previous" origin "HEAD:$ref"
-ref_moved=true
-if ! gh release edit "$draft" --tag nightly --verify-tag --target "$commit" --draft=false --prerelease --latest=false; then
-  # A lost response after a successful publish is not a reason to roll back.
-  live_id=$(gh release view nightly --json databaseId --jq .databaseId 2>/dev/null || :)
-  [[ "$live_id" == "$draft_id" ]] || rollback
-fi
+publish_attempted=true
+gh release edit "$draft" --tag nightly --verify-tag --target "$commit" --draft=false --prerelease --latest=false
 trap - ERR INT TERM
-if [[ -n "$backup" ]]; then
-  # Delete only the old GitHub release, never its immutable Go module tag.
-  gh release delete "$backup" --yes || echo "::warning::Nightly is live; previous release remains at $backup"
-fi
+retire_backup
