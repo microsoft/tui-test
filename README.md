@@ -179,6 +179,57 @@ func main() {
 }
 ```
 
+### C / C++
+
+[Link against the C SDK](bindings/c/README.md#use-cmake) to use this example in either language.
+
+```c
+#include "tui_test.h"
+#include <stdio.h>
+#include <string.h>
+
+static TuiString str(const char *text) {
+    TuiString value = {(const uint8_t *)text, strlen(text)};
+    return value;
+}
+
+#define TEXT_QUERY(label) \
+    {str("{\"nodes\":[{\"kind\":\"text\",\"text\":\"" label \
+         "\",\"occurrence\":\"any\"}],\"root\":0}")}
+
+static bool check(TuiResult *result) {
+    if (!result) return false;
+    bool ok = result->error_kind == 0;
+    if (!ok && result->error_message.len) {
+        fwrite(result->error_message.data, 1, result->error_message.len, stderr);
+        fputc('\n', stderr);
+    }
+    tui_result_free(result);
+    return ok;
+}
+
+int main(void) {
+    if (tui_abi_version() != ABI_VERSION) return 1;
+
+    TuiString session = str("{\"name\":\"example\"}");
+    TuiOpenOptions options = {0};
+    TuiWaitOptions wait = {0};
+    TuiMouseOptions mouse = {0};
+    TuiQuery ready = TEXT_QUERY("Ready");
+    TuiQuery next = TEXT_QUERY("Continue");
+    TuiQuery done = TEXT_QUERY("Done");
+
+    bool ok = check(tui_run(session, options, str("my-app"), NULL, 0)) &&
+              check(tui_expect_locator(session, ready, wait)) &&
+              check(tui_click_locator(session, next, mouse, 1, wait.timeout_ms)) &&
+              check(tui_expect_locator(session, done, wait));
+
+    TuiOptionalBool failed = {true, !ok};
+    bool closed = check(tui_close(session, failed));
+    return ok && closed ? 0 : 1;
+}
+```
+
 See the [documentation](https://tui-test.dev/docs/) for more examples and detailed documentation.
 
 ## Contributing
