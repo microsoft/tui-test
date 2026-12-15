@@ -39,7 +39,11 @@ globalThis.queueMicrotask = function (fn) { __timers.push(fn); };
 globalThis.exports = {};
 globalThis.module = { exports: globalThis.exports };
 
-globalThis.__boot = function (cols, rows, scrollback, base) {
+// The clipboard addon's UMD wrapper passes `self` as its root before it checks
+// for `module`, so the name has to resolve even though nothing reads it here.
+globalThis.self = globalThis;
+
+globalThis.__boot = function (cols, rows, scrollback, base, clipboard) {
   var term = new exports.Terminal({
     cols: cols,
     rows: rows,
@@ -85,6 +89,14 @@ globalThis.__boot = function (cols, rows, scrollback, base) {
     }
     return result;
   };
+
+  // OSC 52 is xterm.js's own addon. Its provider is the session clipboard on
+  // the Rust side, never the host's, so tests stay isolated from one another.
+  // The addon answers a query through `term.input`, which lands in the same
+  // reply queue as every other terminal reply.
+  if (typeof globalThis.__clipboard === 'function') {
+    term.loadAddon(new globalThis.__clipboard(undefined, clipboard));
+  }
 
   function followLiveViewport() {
     var buffer = term.buffer.active;

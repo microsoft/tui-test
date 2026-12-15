@@ -129,16 +129,15 @@ jobs:
       - if: contains(matrix.target, 'musl')
         run: cargo zigbuild --release --locked -p tui-test-cli --target ${{ matrix.target }}
 
-      - if: runner.os != 'Windows'
-        run: |
-          cd target/${{ matrix.target }}/release
-          tar czf ../../../tui-test-${{ matrix.target }}.tar.gz tui-test
-          cd -
+      - run: npm ci --prefix .github/scripts --ignore-scripts
 
-      - if: runner.os == 'Windows'
-        shell: pwsh
+      - name: Package CLI and license notices
+        shell: bash
         run: |
-          Compress-Archive -Path "target/${{ matrix.target }}/release/tui-test.exe" -DestinationPath "tui-test-${{ matrix.target }}.zip"
+          binary="target/${{ matrix.target }}/release/tui-test"
+          if [[ "${{ runner.os }}" == "Windows" ]]; then binary="$binary.exe"; fi
+          node .github/scripts/release/package-native.mjs cli \
+            --binary "$binary" --target "${{ matrix.target }}"
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -536,6 +535,18 @@ jobs:
           CIBW_TEST_COMMAND: python {project}/bindings/python/examples/shared_library.py
           CIBW_TEST_SKIP: "*-win_arm64"
 
+      - name: Verify Python wheel license notices
+        shell: python
+        run: |
+          from pathlib import Path
+          from zipfile import ZipFile
+          expected = Path("crates/tui-test/assets/xtermjs/LICENSE").read_bytes()
+          wheels = list(Path("bindings/python/dist").glob("*.whl"))
+          assert wheels, "No Python wheels found"
+          for wheel in wheels:
+              with ZipFile(wheel) as archive:
+                  assert archive.read("tui_test/licenses/xtermjs.txt") == expected, str(wheel)
+
       - name: Build Python sdist
         if: matrix.target == 'x86_64-unknown-linux-gnu'
         run: |
@@ -738,7 +749,7 @@ jobs:
           set -euo pipefail
           source="$(git rev-parse "${RELEASE_TAG}^{commit}")"
           test "$(git rev-parse HEAD)" = "$source"
-          test -z "$(git status --porcelain --untracked-files=all -- bindings/go bindings/js/package.json LICENSE)"
+          test -z "$(git status --porcelain --untracked-files=all -- bindings/go bindings/js/package.json LICENSE crates/tui-test/assets/xtermjs/LICENSE)"
           node .github/scripts/release/package-native.mjs verify --version "$RELEASE_TAG" --package target/go-package
           cp -a target/go-package/. bindings/go/
           git add --force -- bindings/go

@@ -6,6 +6,7 @@ import re
 import shutil
 
 from setuptools import setup
+from setuptools.command.build_py import build_py
 from setuptools.command.sdist import sdist
 from setuptools_rust import Binding, RustExtension
 from setuptools_rust.build import build_rust
@@ -14,6 +15,14 @@ from wheel.bdist_wheel import bdist_wheel
 
 ROOT = Path(__file__).resolve().parent
 RUST_ROOT = ROOT / "_rust" if (ROOT / "_rust").is_dir() else ROOT.parent.parent
+
+
+class BuildWithNotices(build_py):
+    def run(self):
+        super().run()
+        destination = Path(self.build_lib) / "tui_test" / "licenses"
+        destination.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(RUST_ROOT / "crates/tui-test/assets/xtermjs/LICENSE", destination / "xtermjs.txt")
 
 
 class SharedLibraryBuild(build_rust):
@@ -76,6 +85,7 @@ setup(
         ),
     ],
     cmdclass={
+        "build_py": BuildWithNotices,
         "build_rust": SharedLibraryBuild,
         "bdist_wheel": SharedLibraryWheel,
         "sdist": SourceDistribution,

@@ -30,11 +30,13 @@ use crate::event::BellTracker;
 use crate::profile::{ColorSlot, Profile, Rgb};
 use crate::terminal::cell::{Attrs, Color, EmuCell, Hyperlink, UnderlineStyle, CONTINUATION};
 use crate::terminal::emu::{
-    ClipboardValidator, ColorTable, CursorShape, CursorStyle, Emulator, TerminalMode,
+    Clipboard, ClipboardType, ClipboardValidator, ColorTable, CursorShape, CursorStyle, Emulator,
+    TerminalMode,
 };
 
 const XTERM_BUNDLE: &str = include_str!("../../assets/xtermjs/xterm-headless.js");
 const UNICODE11: &str = include_str!("../../assets/xtermjs/addon-unicode11.js");
+const CLIPBOARD: &str = include_str!("../../assets/xtermjs/addon-clipboard.js");
 const SHIM: &str = include_str!("../../assets/xtermjs/shim.js");
 
 /// The unicode11 addon is UMD and publishes itself by *replacing*
@@ -42,6 +44,19 @@ const SHIM: &str = include_str!("../../assets/xtermjs/shim.js");
 /// it back before `__boot` runs also leaves `exports.Terminal`, which the shim
 /// set up, untouched.
 const UNICODE11_CAPTURE: &str = "globalThis.__unicode11 = module.exports.Unicode11Addon;";
+
+/// The clipboard addon publishes itself the same way.
+const CLIPBOARD_CAPTURE: &str = "globalThis.__clipboard = module.exports.ClipboardAddon;";
+
+/// The session clipboard an OSC 52 selector names, if any. Other selectors
+/// are left alone here and reported by the shared [`ClipboardValidator`].
+fn clipboard_target(selection: &str) -> Option<ClipboardType> {
+    match selection {
+        "c" => Some(ClipboardType::Clipboard),
+        "p" | "s" => Some(ClipboardType::Selection),
+        _ => None,
+    }
+}
 
 /// Ints per cell in the packed `meta` array, mirroring `pack()` in the shim.
 const STRIDE: usize = 7;
@@ -140,6 +155,7 @@ pub struct XtermJsEmu {
     /// cause. Behind a lock because the reads that can fault take `&self`.
     fault: Mutex<Option<String>>,
     bells: BellTracker,
+    clipboard: Arc<Mutex<Clipboard>>,
     clipboard_validator: ClipboardValidator,
 }
 
@@ -192,6 +208,7 @@ impl XtermJsEmu {
         let scrollback = u32::try_from(profile.scrollback).unwrap_or(u32::MAX);
         let runtime = Runtime::new()?;
         let ctx = Context::full(&runtime)?;
+        let clipboard = Arc::new(Mutex::new(Clipboard::default()));
 
         ctx.with(|ctx| -> anyhow::Result<()> {
             // Shim first: the bundle reads `process`/`exports` while it
@@ -200,8 +217,41 @@ impl XtermJsEmu {
             ctx.eval::<(), _>(XTERM_BUNDLE)?;
             ctx.eval::<(), _>(UNICODE11)?;
             ctx.eval::<(), _>(UNICODE11_CAPTURE)?;
+            ctx.eval::<(), _>(CLIPBOARD)?;
+            ctx.eval::<(), _>(CLIPBOARD_CAPTURE)?;
             let boot: Function = ctx.globals().get("__boot")?;
-            let emu: Object = boot.call((cols, rows, scrollback, base.clone()))?;
+
+            // The addon's `IClipboardProvider`. Both calls are synchronous, so
+            // the addon finishes with OSC 52 inside the `feed()` that carried it.
+            let provider = Object::new(ctx.clone())?;
+            let store = Arc::clone(&clipboard);
+            provider.set(
+                "readText",
+                Function::new(ctx.clone(), move |selection: String| {
+                    clipboard_target(&selection)
+                        .map(|target| {
+                            store
+                                .lock()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                                .get(target)
+                                .to_owned()
+                        })
+                        .unwrap_or_default()
+                })?,
+            )?;
+            let store = Arc::clone(&clipboard);
+            provider.set(
+                "writeText",
+                Function::new(ctx.clone(), move |selection: String, text: String| {
+                    if let Some(target) = clipboard_target(&selection) {
+                        store
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .set(target, text);
+                    }
+                })?,
+            )?;
+            let emu: Object = boot.call((cols, rows, scrollback, base.clone(), provider))?;
             ctx.globals().set("__emu", emu)?;
             Ok(())
         })?;
@@ -214,7 +264,8 @@ impl XtermJsEmu {
             profile: *profile,
             fault: Mutex::new(None),
             bells,
-            clipboard_validator: ClipboardValidator::unsupported(),
+            clipboard,
+            clipboard_validator: ClipboardValidator::new(),
         };
         emu.sync_size();
         Ok(emu)
@@ -433,6 +484,23 @@ impl Emulator for XtermJsEmu {
 
     fn take_pending_writes(&mut self) -> Vec<u8> {
         self.call::<String>("takeReplies").into_bytes()
+    }
+
+    fn clipboard(&self, clipboard: ClipboardType) -> anyhow::Result<String> {
+        Ok(self
+            .clipboard
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(clipboard)
+            .to_owned())
+    }
+
+    fn clipboard_revision(&self, clipboard: ClipboardType) -> anyhow::Result<u64> {
+        Ok(self
+            .clipboard
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .revision(clipboard))
     }
 
     fn mode(&self, mode: TerminalMode) -> bool {
@@ -706,8 +774,10 @@ mod tests {
             // `isAttributeDefault()`, and the color is absent from the line's
             // extended attributes while remaining in the current SGR state.
             crate::terminal::conformance::Divergence::UnderlineColorNeedsAStyle,
-            // Clipboard access is unavailable.
-            crate::terminal::conformance::Divergence::ClipboardUnsupported,
+            // `@xterm/addon-clipboard` clears the target when a payload is not
+            // valid base64, and always ends its query reply with `BEL`.
+            crate::terminal::conformance::Divergence::Osc52InvalidPayloadClears,
+            crate::terminal::conformance::Divergence::Osc52RepliesWithBel,
             // xterm.js has no Kitty keyboard protocol implementation at all:
             // the bundle contains no handler for `CSI > u`, `CSI = u`, or
             // `CSI < u`, so the modes a child pushes are parsed and dropped.

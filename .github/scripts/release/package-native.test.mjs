@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import { gzipSync } from "node:zlib";
 import { Header } from "tar";
+import { unzipSync } from "fflate";
 import * as packages from "./package-native.mjs";
 import * as elf from "./check-native-elf.mjs";
 import { createFixture, executableFixture, libraryFixture, targets } from "./release-fixtures.mjs";
@@ -36,6 +37,30 @@ test("Linux executable validation distinguishes static PIE and bounds ELF tables
   assert.throws(() => packages.validateExecutable(pie.subarray(0, 63), target), /Executable format or architecture/);
 });
 
+test("CLI tar and ZIP archives preserve the binary and complete license notices", async t => {
+  const fixture = createFixture(t);
+  const binary = Buffer.from("CLI binary fixture");
+  const binaryPath = path.join(fixture.root, "cli");
+  fs.writeFileSync(binaryPath, binary);
+  const output = path.join(fixture.root, "cli-packages");
+  for (const target of Object.keys(targets)) {
+    fixture.run("cli", ["--binary", binaryPath, "--target", target, "--output", output]);
+    const windows = target.includes("windows");
+    const archive = fs.readFileSync(path.join(output, `tui-test-${target}.${windows ? "zip" : "tar.gz"}`));
+    const members = windows ? null : await packages.readArchive(archive);
+    const entries = windows
+      ? new Map(Object.entries(unzipSync(archive)).map(([name, data]) => [name, Buffer.from(data)]))
+      : new Map(members.map(member => [member.name, member.data]));
+    const executable = windows ? "tui-test.exe" : "tui-test";
+    assert.deepEqual([...entries.keys()].sort(), ["LICENSE", "licenses/xtermjs.txt", executable]);
+    assert.deepEqual(entries.get(executable), binary);
+    assert.deepEqual(entries.get("LICENSE"), fs.readFileSync(path.join(fixture.root, "LICENSE")));
+    assert.deepEqual(entries.get("licenses/xtermjs.txt"),
+      fs.readFileSync(path.join(fixture.root, "crates/tui-test/assets/xtermjs/LICENSE")));
+    if (members) assert.equal(members.find(member => member.name === executable).mode, 0o755);
+  }
+});
+
 test("native CLI creates deterministic archives for every platform", async t => {
   const fixture = createFixture(t);
   for (const target of Object.keys(targets)) {
@@ -51,7 +76,13 @@ test("native CLI creates deterministic archives for every platform", async t => 
     assert.equal(fs.readFileSync(`${filename}.sha256`, "utf8"), `${packages.sha256(first)}  ${path.basename(filename)}\n`);
     assert.equal((await packages.readNative(first, "1.2.3", fixture.revision, target)).target, target);
     const members = await packages.readArchive(first);
-    assert.equal(members.length, 3);
+    assert.equal(members.length, 4);
+    assert.deepEqual(members.find(member => member.name === "licenses/xtermjs.txt").data,
+      fs.readFileSync(path.join(fixture.root, "crates/tui-test/assets/xtermjs/LICENSE")));
+    const missingNotice = new Map(members.filter(member => member.name !== "licenses/xtermjs.txt")
+      .map(member => [member.name, member.data]));
+    await assert.rejects(packages.readNative(packages.archiveBytes(missingNotice),
+      "1.2.3", fixture.revision, target), /Unsafe or unexpected archive members/);
     for (const member of members) {
       assert.deepEqual([member.uid, member.gid, +member.mtime, member.mode], [0, 0, 0, 0o644]);
     }
@@ -85,6 +116,8 @@ test("module assembly includes all targets without changing source", async t => 
   const contents = packages.directoryEntries(fixture.output);
   assert.deepEqual(await packages.verifyModule(fixture.root, fixture.output), contents);
   assert.deepEqual(contents.get("LICENSE"), fs.readFileSync(path.join(fixture.root, "LICENSE")));
+  assert.deepEqual(contents.get("licenses/xtermjs.txt"),
+    fs.readFileSync(path.join(fixture.root, "crates/tui-test/assets/xtermjs/LICENSE")));
   assert.equal([...contents.keys()].filter(name => /bundled_.*\.go$/.test(name)).length, 6);
   assert.equal([...contents.keys()].filter(name => name.endsWith(".tar.gz")).length, 8);
   const filename = path.join(fixture.root, "tui-test-go-1.2.3.tar.gz");

@@ -280,17 +280,20 @@ test("clipboard getter and change wait stay consistent", async () => {
   });
 });
 
-test("xterm.js clipboard rejects as InternalError", async () => {
+test("xterm.js exposes clipboard writes without losing the terminal", async () => {
   const su = new TuiTest(uniqueSession("xtermjs-clipboard"), {
     backend: "xtermjs",
   });
   try {
-    await su.open({ shell });
-    await assert.rejects(
-      () => su.getClipboard(),
-      (error) =>
-        error instanceof InternalError && error.message.includes("unavailable"),
+    await su.run(
+      process.execPath,
+      runtimeScript(
+        'process.stdout.write("\\x1b]52;c;Y2hhbmdlZA==\\x07clipboard-terminal-ready"); process.stdin.resume()',
+      ),
     );
+    await su.waitClipboard("changed");
+    assert.equal(await su.getClipboard(), "changed");
+    await su.getByText("clipboard-terminal-ready").expect();
   } finally {
     await su.closeQuiet();
   }

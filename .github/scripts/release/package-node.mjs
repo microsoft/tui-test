@@ -32,7 +32,7 @@ for (const tag of targets) {
     version: rootPackage.version,
     description: rootPackage.description,
     main: filename,
-    files: [filename],
+    files: [filename, "LICENSE", "licenses"],
     os: [platform],
     cpu: [arch],
     ...(platform === "linux" ? { libc: [abi === "gnu" ? "glibc" : abi] } : {}),
@@ -48,6 +48,9 @@ for (const tag of targets) {
   }
   fs.mkdirSync(nativePackage, { recursive: true });
   fs.copyFileSync(artifact, path.join(nativePackage, filename));
+  fs.copyFileSync("LICENSE", path.join(nativePackage, "LICENSE"));
+  fs.mkdirSync(path.join(nativePackage, "licenses"), { recursive: true });
+  fs.copyFileSync("crates/tui-test/assets/xtermjs/LICENSE", path.join(nativePackage, "licenses/xtermjs.txt"));
   rootPackage.optionalDependencies[manifest.name] = rootPackage.version;
   fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
   fs.writeFileSync(path.join(nativePackage, "README.md"), `# ${manifest.name}\n\nThis package contains the tui-test shared library for ${tag}.\n`);

@@ -106,13 +106,32 @@ download "$DOWNLOAD_URL" "$ARCHIVE_PATH" ||
 
 ARCHIVE_CONTENTS="$(tar -tzf "$ARCHIVE_PATH")" ||
   fail "Downloaded archive is invalid."
-case "$ARCHIVE_CONTENTS" in
-  "$BINARY_NAME"|"./$BINARY_NAME") ;;
-  *) fail "Downloaded archive has unexpected contents." ;;
-esac
+BINARY_ENTRY=""
+LICENSE_SEEN=false
+NOTICE_SEEN=false
+while IFS= read -r entry; do
+  case "$entry" in
+    "$BINARY_NAME"|"./$BINARY_NAME")
+      [ -z "$BINARY_ENTRY" ] || fail "Downloaded archive has unexpected contents."
+      BINARY_ENTRY="$entry"
+      ;;
+    LICENSE|./LICENSE)
+      [ "$LICENSE_SEEN" = false ] || fail "Downloaded archive has unexpected contents."
+      LICENSE_SEEN=true
+      ;;
+    licenses/xtermjs.txt|./licenses/xtermjs.txt)
+      [ "$NOTICE_SEEN" = false ] || fail "Downloaded archive has unexpected contents."
+      NOTICE_SEEN=true
+      ;;
+    *) fail "Downloaded archive has unexpected contents." ;;
+  esac
+done <<EOF
+$ARCHIVE_CONTENTS
+EOF
+[ -n "$BINARY_ENTRY" ] || fail "Downloaded archive has unexpected contents."
 
 mkdir -p "$EXTRACT_DIR"
-tar -xzf "$ARCHIVE_PATH" -C "$EXTRACT_DIR"
+tar -xzf "$ARCHIVE_PATH" -C "$EXTRACT_DIR" "$BINARY_ENTRY"
 
 if [ -n "${TUI_TEST_INSTALL_DIR:-}" ]; then
   INSTALL_DIR="$TUI_TEST_INSTALL_DIR"
