@@ -17,7 +17,7 @@ pub fn render(json_output: bool) -> Result<String> {
             "alacritty": { "version": env!("ALACRITTY_TERMINAL_VERSION"), "package": "alacritty_terminal" },
             "ghostty": { "version": ghostty, "package": "libghostty-vt", "package_version": env!("LIBGHOSTTY_VT_VERSION") },
             "rio": { "version": env!("RIO_VT_VERSION"), "package": "rio-vt" },
-            "xtermjs": { "version": xterm["@xterm/headless"], "package": "@xterm/headless", "unicode11_version": xterm["@xterm/addon-unicode11"] },
+            "xtermjs": { "version": xterm["@xterm/headless"], "package": "@xterm/headless", "unicode11_version": xterm["@xterm/addon-unicode11"], "clipboard_version": xterm["@xterm/addon-clipboard"] },
         },
         "portable_pty": PORTABLE_PTY_VERSION,
     });
@@ -34,8 +34,13 @@ pub fn render(json_output: bool) -> Result<String> {
         let package = emulator["package"].as_str().unwrap();
         let details = if let Some(binding) = emulator["package_version"].as_str() {
             format!("{package} {binding}")
-        } else if let Some(addon) = emulator["unicode11_version"].as_str() {
-            format!("{package}; @xterm/addon-unicode11 {addon}")
+        } else if let (Some(unicode11), Some(clipboard)) = (
+            emulator["unicode11_version"].as_str(),
+            emulator["clipboard_version"].as_str(),
+        ) {
+            format!(
+                "{package}; @xterm/addon-unicode11 {unicode11}; @xterm/addon-clipboard {clipboard}"
+            )
         } else {
             package.to_string()
         };

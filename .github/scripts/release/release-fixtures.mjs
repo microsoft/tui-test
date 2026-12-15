@@ -30,6 +30,23 @@ export function libraryFixture(target) {
   return data;
 }
 
+export function executableFixture(target) {
+  const data = libraryFixture(target);
+  if (target.includes("linux")) {
+    data.writeUInt16LE(2, 16);
+    data.writeBigUInt64LE(0x1000n, 24);
+    data.writeBigUInt64LE(64n, 32);
+    data.writeUInt16LE(56, 54);
+    data.writeUInt16LE(1, 56);
+    data.writeUInt32LE(3, 64);
+    data.writeBigUInt64LE(120n, 72);
+    data.writeBigUInt64LE(4n, 96);
+    data.write("/ld\0", 120);
+  } else if (target.includes("apple")) data.writeUInt32LE(2, 12);
+  else data.writeUInt16LE(0x0002, 86);
+  return data;
+}
+
 export function createFixture(t) {
   fs.mkdirSync(path.join(root, "target"), { recursive: true });
   const directory = fs.mkdtempSync(path.join(root, "target/release-test-"));
@@ -39,6 +56,9 @@ export function createFixture(t) {
     version: "1.2.3", nativeTargets: targets,
   }));
   fs.writeFileSync(path.join(directory, "LICENSE"), "License fixture\n");
+  const notice = "crates/tui-test/assets/xtermjs/LICENSE";
+  fs.mkdirSync(path.dirname(path.join(directory, notice)), { recursive: true });
+  fs.copyFileSync(path.join(root, notice), path.join(directory, notice));
   const source = path.join(directory, "bindings/go");
   fs.mkdirSync(path.join(source, "internal/native"), { recursive: true });
   fs.writeFileSync(path.join(source, "go.mod"), "module example.com/fixture\n\ngo 1.23\n");
@@ -59,6 +79,7 @@ export function createFixture(t) {
       const filename = path.join(this.artifacts, packages.nativeFilename("1.2.3", target));
       packages.writeArchive(filename, new Map([
         [manifest.library, data], ["LICENSE", Buffer.from("License fixture\n")],
+        ["licenses/xtermjs.txt", fs.readFileSync(path.join(this.root, notice))],
         ["manifest.json", Buffer.from(JSON.stringify(manifest))],
       ]));
       return filename;

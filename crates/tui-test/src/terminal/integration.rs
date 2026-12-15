@@ -22,6 +22,7 @@ struct TrackerState {
 
     started: bool,
     prompt_active: bool,
+    bash_line_submitted: bool,
     last_exit: Option<i32>,
     cwd: Option<String>,
     last_command: Option<String>,
@@ -52,6 +53,10 @@ impl CommandTracker {
 
     pub fn feed(&mut self, bytes: &[u8]) {
         self.parser.advance(&mut self.state, bytes);
+    }
+
+    pub(crate) fn note_bash_submission(&mut self) {
+        self.state.bash_line_submitted = true;
     }
 
     /// Whether the shell is sitting at an idle, ready prompt.
@@ -109,6 +114,7 @@ impl TrackerState {
                 self.command_buf.clear();
             }
             "C" => {
+                self.bash_line_submitted = false;
                 self.prompt_active = false;
                 let cmd = clean(&self.command_buf);
                 let cmd = cmd.strip_prefix("> ").unwrap_or(&cmd).to_string();
@@ -118,6 +124,11 @@ impl TrackerState {
                 self.started_count += 1;
             }
             "D" => {
+                // Bash skips PS0 for a blank, comment or parse error. Only complete
+                // such a line on a real submission, not on a replayed prompt.
+                if self.bash_line_submitted && self.region == Region::Command {
+                    self.command_marker("C", None);
+                }
                 self.last_output = Some(clean(&self.output_buf));
                 self.prompt_active = false;
                 self.region = Region::None;
@@ -323,6 +334,24 @@ mod tests {
         t.feed(&osc("C"));
         assert_eq!(t.started_count(), 2);
         assert!(t.executing());
+    }
+
+    #[test]
+    fn a_queued_bash_parse_error_does_not_reuse_the_running_commands_output() {
+        let mut t = CommandTracker::new();
+        t.feed(&osc("B"));
+        t.feed(b"echo previous");
+        t.feed(&osc("C"));
+        t.note_bash_submission();
+        t.feed(b"previous\r\n");
+        for marker in ["D;0", "A", "B"] {
+            t.feed(&osc(marker));
+        }
+        t.feed(b"if )\r\n");
+        t.feed(&osc("D;2"));
+        assert_eq!(t.last_exit(), Some(2));
+        assert_eq!(t.last_output(), Some(""));
+        assert_eq!(t.started_count(), 2);
     }
 
     #[test]

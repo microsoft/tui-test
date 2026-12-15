@@ -25,7 +25,7 @@ function publicationFixture(t) {
   assert.ok(identity, "workflow automation identity is missing");
   execFileSync("bash", ["-ec", identity], { cwd: fixture.root });
   git(["config", "commit.gpgsign", "false"]);
-  git(["add", "bindings", "LICENSE", ".github"]);
+  git(["add", "bindings", "LICENSE", ".github", "crates/tui-test/assets/xtermjs/LICENSE"]);
   git(["commit", "-q", "-s", "-m", "Source release fixture"]);
   fixture.revision = git(["rev-parse", "HEAD"]).trim();
   git(["tag", "1.2.3"]);

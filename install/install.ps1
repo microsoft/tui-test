@@ -83,12 +83,25 @@ try {
 
     Write-Host "Downloading tui-test for $target..."
     Invoke-WebRequest @request
-    Expand-Archive -LiteralPath $archivePath -DestinationPath $extractDir -Force
 
-    $files = @(Get-ChildItem -LiteralPath $extractDir -File -Recurse)
-    if ($files.Count -ne 1 -or $files[0].Name -ne $binaryName) {
-        throw "Downloaded archive has unexpected contents."
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $archive = [IO.Compression.ZipFile]::OpenRead($archivePath)
+    try {
+        $allowedNames = @($binaryName, "LICENSE", "licenses/xtermjs.txt")
+        $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+        foreach ($entry in $archive.Entries) {
+            if ($entry.FullName -cnotin $allowedNames -or -not $seen.Add($entry.FullName)) {
+                throw "Downloaded archive has unexpected contents."
+            }
+        }
+        if (-not $seen.Contains($binaryName)) {
+            throw "Downloaded archive has unexpected contents."
+        }
     }
+    finally {
+        $archive.Dispose()
+    }
+    Expand-Archive -LiteralPath $archivePath -DestinationPath $extractDir -Force
 
     $installDir = $env:TUI_TEST_INSTALL_DIR
     if ([string]::IsNullOrWhiteSpace($installDir)) {
@@ -102,7 +115,7 @@ try {
     $destination = Join-Path $installDir $binaryName
     $stagedDestination = Join-Path $installDir ".$binaryName.tmp"
 
-    Copy-Item -LiteralPath $files[0].FullName -Destination $stagedDestination -Force
+    Copy-Item -LiteralPath (Join-Path $extractDir $binaryName) -Destination $stagedDestination -Force
     Unblock-File -LiteralPath $stagedDestination
     Move-Item -LiteralPath $stagedDestination -Destination $destination -Force
 

@@ -484,8 +484,15 @@ fn interrupt_cancels_startup_readiness_before_a_session_is_published() {
         finished_tx.send(opening.run(run)).unwrap();
     });
 
-    // The recording is published after the child starts but before readiness.
-    wait_until(|| session.recording_path().is_some());
+    // A recording header can precede child initialization. Wait for output,
+    // but not a shell prompt, so cancellation still interrupts startup readiness.
+    wait_until(|| {
+        session.recording_path().is_some_and(|path| {
+            std::fs::read_to_string(path)
+                .unwrap()
+                .contains("fixture-ready")
+        })
+    });
     let started = Instant::now();
     session.interrupt();
     let result = finished_rx.recv_timeout(Duration::from_secs(2));
@@ -511,7 +518,13 @@ fn close_all_cancels_startup_before_acquiring_the_lifecycle_lock() {
     run.recording.mode = AutomaticRecordingMode::Always;
     run.recording.directory = Some(directory.clone());
     let worker = std::thread::spawn(move || session.run(run));
-    wait_until(|| std::fs::read_dir(&directory).unwrap().next().is_some());
+    wait_until(|| {
+        std::fs::read_dir(&directory).unwrap().any(|entry| {
+            std::fs::read_to_string(entry.unwrap().path())
+                .unwrap()
+                .contains("fixture-ready")
+        })
+    });
 
     let started = Instant::now();
     registry.close_all();
@@ -664,6 +677,51 @@ fn wait_ready_does_not_reuse_a_prompt_while_submitted_input_is_pending() {
             timeout_ms: Some(0),
         })
         .unwrap();
+    session.close().unwrap();
+}
+
+#[test]
+fn bash_waits_settle_on_lines_without_a_preexec_marker() {
+    let session = Session::new("bash-skipped-input");
+    session
+        .open(OpenOptions {
+            shell: Some(tui_test::shell::Shell::Bash),
+            ..Default::default()
+        })
+        .unwrap();
+    let submit = |input: &str| {
+        session
+            .execute(Operation::Submit {
+                data: Some(input.into()),
+            })
+            .unwrap();
+        session
+            .execute(Operation::WaitCommand {
+                timeout_ms: Some(5_000),
+            })
+            .unwrap();
+        wait_ready(&session, 5_000).unwrap();
+        let OperationResult::Output(Some(output)) = session.execute(Operation::GetOutput).unwrap()
+        else {
+            panic!("missing output for {input:?}");
+        };
+        let OperationResult::ExitCode(Some(status)) =
+            session.execute(Operation::GetExitCode).unwrap()
+        else {
+            panic!("missing exit status for {input:?}");
+        };
+        (output, status)
+    };
+    assert_eq!(submit("echo previous; (exit 5)"), ("previous".into(), 5));
+    let (output, syntax_status) = submit("if )");
+    assert_eq!(output, "");
+    assert_ne!(syntax_status, 0);
+    for input in ["# comment", ""] {
+        assert_eq!(submit(input), (String::new(), syntax_status), "{input:?}");
+    }
+    // Interactive Bash 3.2 can report 258 rather than 2. Compare with Bash's
+    // own status before the next command replaces it.
+    assert_eq!(submit(r#"echo "$?""#), (syntax_status.to_string(), 0));
     session.close().unwrap();
 }
 

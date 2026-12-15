@@ -8,6 +8,7 @@ import test from "node:test";
 const script = fileURLToPath(new URL("./package-node.mjs", import.meta.url));
 const { nativeTargets } = JSON.parse(fs.readFileSync(new URL("../../../bindings/js/package.json", import.meta.url), "utf8"));
 const targets = Object.values(nativeTargets);
+const notice = fs.readFileSync(new URL("../../../crates/tui-test/assets/xtermjs/LICENSE", import.meta.url));
 const library = (platform) => `tui-test.${platform}.${platform.startsWith("darwin") ? "dylib" : platform.startsWith("win32") ? "dll" : "so"}`;
 
 function fixture(t) {
@@ -16,6 +17,10 @@ function fixture(t) {
   const directory = fs.mkdtempSync(path.join(target, "package-node-test-"));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const bindings = path.join(directory, "bindings/js");
+  fs.writeFileSync(path.join(directory, "LICENSE"), "Repository license fixture\n");
+  const noticeDirectory = path.join(directory, "crates/tui-test/assets/xtermjs");
+  fs.mkdirSync(noticeDirectory, { recursive: true });
+  fs.writeFileSync(path.join(noticeDirectory, "LICENSE"), notice);
   fs.mkdirSync(path.join(bindings, "artifacts"), { recursive: true });
   fs.writeFileSync(path.join(bindings, "package.json"), JSON.stringify({
     name: "@fixture/tui-test",
@@ -41,6 +46,9 @@ test("platform packages include the shared library at the release version", (t) 
     const archive = path.join(directory, "package-artifacts/npm", `fixture-tui-test-${platform}-1.0.0.tgz`);
     const entries = execFileSync("tar", ["-tzf", archive], { encoding: "utf8" }).split("\n");
     assert.ok(entries.includes(`package/${library(platform)}`));
+    assert.deepEqual(execFileSync("tar", ["-xOf", archive, "package/licenses/xtermjs.txt"]), notice);
+    assert.deepEqual(execFileSync("tar", ["-xOf", archive, "package/LICENSE"]),
+      fs.readFileSync(path.join(directory, "LICENSE")));
     assert.ok(!entries.some((entry) => entry.endsWith(".node")));
     const manifest = JSON.parse(execFileSync("tar", ["-xOf", archive, "package/package.json"], { encoding: "utf8" }));
     assert.equal(manifest.version, "1.0.0");

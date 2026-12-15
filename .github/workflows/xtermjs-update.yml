@@ -2,7 +2,7 @@ name: Update xterm.js
 
 # A vendored bundle has nothing watching it: no lockfile, no dependency bot,
 # and no build that fails when it falls behind. This checks weekly and opens a
-# pull request when either package has a newer release.
+# pull request when any package has a newer release.
 on:
   schedule:
     - cron: "0 6 * * 1"
@@ -30,17 +30,21 @@ jobs:
           set -euo pipefail
           was_headless="$(jq -r '."@xterm/headless"' crates/tui-test/assets/xtermjs/pinned.json)"
           was_unicode11="$(jq -r '."@xterm/addon-unicode11"' crates/tui-test/assets/xtermjs/pinned.json)"
+          was_clipboard="$(jq -r '."@xterm/addon-clipboard"' crates/tui-test/assets/xtermjs/pinned.json)"
 
           ./.github/scripts/vendor-xtermjs.sh --latest
 
           headless="$(jq -r '."@xterm/headless"' crates/tui-test/assets/xtermjs/pinned.json)"
           unicode11="$(jq -r '."@xterm/addon-unicode11"' crates/tui-test/assets/xtermjs/pinned.json)"
+          clipboard="$(jq -r '."@xterm/addon-clipboard"' crates/tui-test/assets/xtermjs/pinned.json)"
 
           {
             echo "was_headless=$was_headless"
             echo "was_unicode11=$was_unicode11"
+            echo "was_clipboard=$was_clipboard"
             echo "headless=$headless"
             echo "unicode11=$unicode11"
+            echo "clipboard=$clipboard"
           } >> "$GITHUB_OUTPUT"
 
           # Scoped to what the script writes, not the whole directory: a
@@ -48,10 +52,10 @@ jobs:
           # A package can also be republished at the same version, so the
           # bundles are what decide this rather than pinned.json alone.
           assets=crates/tui-test/assets/xtermjs
-          vendored=("$assets/pinned.json" "$assets/xterm-headless.js" "$assets/addon-unicode11.js")
+          vendored=("$assets/pinned.json" "$assets/xterm-headless.js" "$assets/addon-unicode11.js" "$assets/addon-clipboard.js")
           if git diff --quiet -- "${vendored[@]}"; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
-            echo "Already on the latest of both."
+            echo "Already on the latest of each."
           else
             echo "changed=true" >> "$GITHUB_OUTPUT"
             git --no-pager diff --stat -- "${vendored[@]}"
@@ -81,13 +85,15 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           HEADLESS: ${{ steps.vendor.outputs.headless }}
           UNICODE11: ${{ steps.vendor.outputs.unicode11 }}
+          CLIPBOARD: ${{ steps.vendor.outputs.clipboard }}
           WAS_HEADLESS: ${{ steps.vendor.outputs.was_headless }}
           WAS_UNICODE11: ${{ steps.vendor.outputs.was_unicode11 }}
+          WAS_CLIPBOARD: ${{ steps.vendor.outputs.was_clipboard }}
           CONFORMANCE: ${{ steps.conformance.outcome }}
         run: |
           set -euo pipefail
-          branch="xtermjs-update/$HEADLESS-$UNICODE11"
-          title="chore(xtermjs): update vendored bundles to $HEADLESS and $UNICODE11"
+          branch="xtermjs-update/$HEADLESS-$UNICODE11-$CLIPBOARD"
+          title="chore(xtermjs): update vendored bundles to $HEADLESS, $UNICODE11, and $CLIPBOARD"
 
           if [ "$CONFORMANCE" = "success" ]; then
             verdict="The conformance suite passes against the new bundles."
@@ -98,13 +104,14 @@ jobs:
           cat > /tmp/body.md <<BODY
           \`@xterm/headless\` $WAS_HEADLESS → $HEADLESS
           \`@xterm/addon-unicode11\` $WAS_UNICODE11 → $UNICODE11
+          \`@xterm/addon-clipboard\` $WAS_CLIPBOARD → $CLIPBOARD
 
           $verdict
 
           Two things conformance does not cover, worth checking before merging:
 
           - **The emoji width table** in \`crates/tui-test/assets/xtermjs/README.md\`. Agreeing with alacritty on those cases is the reason the unicode11 addon is pinned where it is, and nothing asserts it.
-          - **Each package's \`LICENSE\`**, which are separate notices: \`@xterm/headless\` ships none and declares MIT in its manifest, the addon carries its own.
+          - **Each package's \`LICENSE\`**, which are separate notices: \`@xterm/headless\` ships none and declares MIT in its manifest, each addon carries its own, and \`addon-clipboard.js\` bundles \`js-base64\` under BSD-3-Clause.
 
           Opened by \`.github/workflows/xtermjs-update.yml\`, which runs \`.github/scripts/vendor-xtermjs.sh --latest\`. Pull requests created with \`GITHUB_TOKEN\` do not start CI, so push an empty commit to run it.
           BODY
@@ -113,7 +120,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -b "$branch"
           assets=crates/tui-test/assets/xtermjs
-          git add "$assets/pinned.json" "$assets/xterm-headless.js" "$assets/addon-unicode11.js"
+          git add "$assets/pinned.json" "$assets/xterm-headless.js" "$assets/addon-unicode11.js" "$assets/addon-clipboard.js"
           git commit -s -m "$title" -m "$verdict"
           git push -f origin "$branch"
 
