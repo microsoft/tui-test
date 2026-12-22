@@ -36,7 +36,7 @@ Prebuilt archives for each supported platform are available on [GitHub Releases]
 
 ### Nightly builds
 
-A build starts at midnight Pacific time (PST/PDT) each night. On macOS or Linux, install the nightly CLI with:
+At midnight Pacific time (PST/PDT), a new nightly is built only if `main` has new commits since the last published nightly. On macOS or Linux, install the nightly CLI with:
 
 ```sh
 curl -fsSL https://tui-test.dev/nightly/install.sh | sh
