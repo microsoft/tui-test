@@ -12,6 +12,8 @@
 
 ## Installation
 
+See [how to install a nightly build](https://tui-test.dev/docs/install/#nightly-builds).
+
 ### CLI
 
 macOS and Linux:
