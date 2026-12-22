@@ -1,6 +1,9 @@
 name: Release
 
 on:
+  schedule:
+    - cron: "0 0 * * *"
+      timezone: America/Los_Angeles
   push:
     tags:
       - "[0-9]+.[0-9]+.[0-9]+"
@@ -15,16 +18,62 @@ on:
 permissions:
   contents: read
 
-env:
-  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
-
 concurrency:
-  group: release-${{ inputs.tag || github.ref_name }}
+  group: release-${{ github.event_name == 'schedule' && 'nightly' || inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
-  verify:
+  prepare:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.nightly.outputs.tag || steps.version.outputs.tag }}
+    steps:
+      - name: Verify release tag
+        id: version
+        if: github.event_name != 'schedule'
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          if [[ ! "$RELEASE_TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]]; then
+            echo "Release tag must match <major>.<minor>.<patch> or <major>.<minor>.<patch>-beta.<number>." >&2
+            exit 1
+          fi
+          echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'schedule'
+
+      - name: Tag the versioned nightly source
+        if: github.event_name == 'schedule'
+        id: nightly
+        run: |
+          version="$(node .github/scripts/release/stamp-nightly.mjs "$GITHUB_RUN_NUMBER")"
+          tag="refs/tags/$version"
+          cargo update --workspace
+          git add -u
+          existing="$(git ls-remote --tags origin "$tag")"
+          if [[ -n "$existing" ]]; then
+            git fetch --no-tags origin "$tag"
+            if [[ "$(git show -s --format=%P FETCH_HEAD)" != "$GITHUB_SHA" ||
+                  "$(git rev-parse 'FETCH_HEAD^{tree}')" != "$(git write-tree)" ]]; then
+              echo "$version already exists with different source; refusing to reuse it" >&2
+              exit 1
+            fi
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -sm "build: stamp nightly $version"
+            git push origin "HEAD:$tag"
+          fi
+          echo "tag=$version" >> "$GITHUB_OUTPUT"
+
+  verify:
+    needs: prepare
+    runs-on: ubuntu-latest
+    env: &release-env
+      RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -35,14 +84,6 @@ jobs:
           rustup default stable
 
       - run: sudo apt-get update && sudo apt-get install -y ripgrep
-
-      - name: Verify release tag
-        shell: bash
-        run: |
-          if [[ ! "$RELEASE_TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]]; then
-            echo "Release tag must match <major>.<minor>.<patch> or <major>.<minor>.<patch>-beta.<number>." >&2
-            exit 1
-          fi
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -57,21 +98,23 @@ jobs:
             bindings/js/package.json
             bindings/js/package-lock.json
             bindings/js/src/version.ts
-            bindings/python/pyproject.toml
-            bindings/python/src/tui_test/_config.py
           )
           diff -u \
             <(printf '%s\n' "${version_files[@]}" | sort) \
             <(rg -l --path-separator / --fixed-strings "$version" \
               "${version_files[@]}" | sort)
+          for file in bindings/python/pyproject.toml bindings/python/src/tui_test/_config.py; do
+            rg --quiet --fixed-strings "${version/-nightly./.dev}" "$file"
+          done
           node .github/scripts/release/verify-go-version.mjs "$version"
 
       - name: Verify tui-test-rs crate package
         run: cargo publish --locked --package tui-test-rs --dry-run
 
   build-cli:
-    needs: [verify, build-native]
-    if: github.event_name == 'push'
+    needs: [prepare, verify, build-native]
+    env: *release-env
+    if: github.event_name != 'workflow_dispatch'
     strategy:
       matrix:
         include:
@@ -116,7 +159,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y gcc-aarch64-linux-gnu g++-aarch64-linux-gnu
 
-      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+      - uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18
         if: contains(matrix.target, 'musl')
         with:
           tool: cargo-zigbuild
@@ -139,7 +182,7 @@ jobs:
           node .github/scripts/release/package-native.mjs cli \
             --binary "$binary" --target "${{ matrix.target }}"
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
 
@@ -175,7 +218,8 @@ jobs:
           if-no-files-found: error
 
   build-native:
-    needs: verify
+    needs: [prepare, verify]
+    env: *release-env
     strategy:
       fail-fast: false
       matrix:
@@ -236,7 +280,7 @@ jobs:
         if: matrix.target == 'aarch64-pc-windows-msvc'
         run: node .github/scripts/release/patch-zig-windows-arm64.mjs
 
-      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+      - uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18
         if: matrix.zigbuild && !endsWith(matrix.target, '-gnu')
         with:
           tool: cargo-zigbuild
@@ -300,7 +344,8 @@ jobs:
           if-no-files-found: error
 
   test-c-sdk:
-    needs: build-native
+    needs: [prepare, build-native]
+    env: *release-env
     strategy:
       fail-fast: false
       matrix:
@@ -326,7 +371,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.RELEASE_TAG }}
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
       - run: npm ci --prefix .github/scripts --ignore-scripts
@@ -346,7 +391,8 @@ jobs:
           fi
 
   package-node:
-    needs: build-native
+    needs: [prepare, build-native]
+    env: *release-env
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -406,7 +452,8 @@ jobs:
           if-no-files-found: error
 
   package-go:
-    needs: build-native
+    needs: [prepare, build-native]
+    env: *release-env
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -457,7 +504,8 @@ jobs:
           if-no-files-found: error
 
   build-python:
-    needs: verify
+    needs: [prepare, verify]
+    env: *release-env
     strategy:
       fail-fast: false
       matrix:
@@ -517,7 +565,7 @@ jobs:
         run: node .github/scripts/release/patch-zig-windows-arm64.mjs
 
       - name: Build Python wheel
-        uses: pypa/cibuildwheel@f9b966cfadf4109556cadc5bb39ddb72d0ce664e # v4.3.5
+        uses: pypa/cibuildwheel@c00fd09edf27d24e38c7ca523f71e198115bee93 # v4.4.0
         with:
           package-dir: bindings/python
           output-dir: bindings/python/dist
@@ -592,10 +640,12 @@ jobs:
 
   publish-npm:
     needs:
+      - prepare
       - package-node
       - release
     if: always() && needs.package-node.result == 'success' && (needs.release.result == 'success' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
+    env: *release-env
     environment: npm
     permissions:
       contents: read
@@ -623,6 +673,8 @@ jobs:
           npm_tag=latest
           if [[ "$version" == *-beta.* ]]; then
             npm_tag=beta
+          elif [[ "$version" == *-nightly.* ]]; then
+            npm_tag=nightly
           fi
           packages=(
             tui-test-darwin-arm64
@@ -635,6 +687,10 @@ jobs:
             tui-test-win32-x64-msvc
             tui-test
           )
+
+          if [[ "$npm_tag" == nightly ]]; then
+            node .github/scripts/release/check-npm-nightly.mjs "$version" "${packages[@]}"
+          fi
 
           for package in "${packages[@]}"; do
             name="@microsoft/$package"
@@ -681,10 +737,12 @@ jobs:
 
   publish-crates:
     needs:
+      - prepare
       - verify
       - release
     if: always() && needs.verify.result == 'success' && (needs.release.result == 'success' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
+    env: *release-env
     environment:
       name: crates-io
       url: https://crates.io/crates/tui-test-rs
@@ -712,10 +770,12 @@ jobs:
 
   publish-go:
     needs:
+      - prepare
       - package-go
       - release
     if: always() && needs.package-go.result == 'success' && (needs.release.result == 'success' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
+    env: *release-env
     permissions:
       contents: write
     steps:
@@ -774,40 +834,29 @@ jobs:
 
   release:
     needs:
+      - prepare
       - build-cli
       - package-node
       - package-go
       - build-python
       - test-c-sdk
-    if: github.event_name == 'push'
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
+    env: *release-env
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      # For nightlies this job gates the registries on all builds; promote the
+      # rolling release only after every registry and the bundled Go tag succeed.
+      - if: github.event_name == 'push'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: artifacts
-          pattern: tui-test-*
+          pattern: "{tui-test-*,native-*,c-sdk-*,go-package}"
           merge-multiple: true
 
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          path: artifacts
-          pattern: native-*
-          merge-multiple: true
-
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          path: artifacts
-          pattern: c-sdk-*
-          merge-multiple: true
-
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          path: artifacts
-          name: go-package
-
-      - env:
+      - if: github.event_name == 'push'
+        env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
@@ -817,14 +866,39 @@ jobs:
           fi
           gh release create "$RELEASE_TAG" "${release_args[@]}" artifacts/*
 
+  nightly:
+    needs: [prepare, publish-go, publish-crates, publish-pypi, publish-npm]
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env: *release-env
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/bindings/go/v${{ env.RELEASE_TAG }}
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: artifacts
+          pattern: "{tui-test-*,native-*,c-sdk-*,go-package,npm-packages,python-*}"
+          merge-multiple: true
+
+      - name: Promote the nightly prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/release/promote-nightly.sh
+
   update-homebrew:
     name: Open Homebrew formula update
-    needs: release
+    needs: [prepare, release]
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: write
       pull-requests: write
     env:
+      RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
