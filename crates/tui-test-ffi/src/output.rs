@@ -3,6 +3,16 @@ use tui_test::api::*;
 
 include!("output_generated.rs");
 
+// Go scans these pointers when it moves a stack. Rust's dangling pointers for
+// empty buffers (e.g. 0x1 for bytes) are not valid Go pointer values.
+fn array<T>(values: &[T]) -> (*const T, usize) {
+    if values.is_empty() {
+        (std::ptr::null(), 0)
+    } else {
+        (values.as_ptr(), values.len())
+    }
+}
+
 #[derive(Default)]
 struct Storage {
     bytes: Vec<Box<[u8]>>,
@@ -16,6 +26,14 @@ struct Storage {
 }
 impl Storage {
     fn bytes(&mut self, value: Vec<u8>) -> TuiString {
+        if value.is_empty() {
+            // NULL means absent, so a present empty string needs a real address.
+            static EMPTY: u8 = 0;
+            return TuiString {
+                data: &EMPTY,
+                len: 0,
+            };
+        }
         let value = value.into_boxed_slice();
         let output = TuiString {
             data: value.as_ptr(),
@@ -38,7 +56,7 @@ impl Storage {
             let name = self.string(name);
             self.modes.push(TuiMode { name, enabled });
         }
-        (self.modes.as_ptr(), self.modes.len())
+        array(&self.modes)
     }
     fn palette(
         &mut self,
@@ -49,7 +67,7 @@ impl Storage {
             let value = self.string(color);
             self.pairs.push(TuiPair { key, value });
         }
-        (self.pairs.as_ptr(), self.pairs.len())
+        array(&self.pairs)
     }
     fn spans(&mut self, values: Vec<TextSpan>) -> (*const TuiSpan, usize) {
         let spans = values
@@ -57,7 +75,7 @@ impl Storage {
             .map(|v| text_span(self, v))
             .collect::<Vec<_>>()
             .into_boxed_slice();
-        let result = (spans.as_ptr(), spans.len());
+        let result = array(&spans);
         self.spans.push(spans);
         result
     }
@@ -124,9 +142,10 @@ pub(crate) fn sessions(names: Vec<String>) -> *mut TuiResult {
         let value = storage.string(name);
         storage.strings.push(value);
     }
+    let (strings, strings_len) = array(&storage.strings);
     let result = TuiResult {
-        strings: storage.strings.as_ptr(),
-        strings_len: storage.strings.len(),
+        strings,
+        strings_len,
         ..Default::default()
     };
     complete(result, storage)
@@ -168,21 +187,18 @@ pub(crate) fn operation(value: OperationResult) -> *mut TuiResult {
                 let cell = cell(&mut s, c);
                 s.cells.push(cell);
             }
-            r.cells = s.cells.as_ptr();
-            r.cells_len = s.cells.len();
+            (r.cells, r.cells_len) = array(&s.cells);
         }
         OperationResult::Matches(v) => {
             for m in v {
                 let value = text_match(&mut s, m);
                 s.matches.push(value);
             }
-            r.matches = s.matches.as_ptr();
-            r.matches_len = s.matches.len();
+            (r.matches, r.matches_len) = array(&s.matches);
         }
         OperationResult::BellEvents(v) => {
             s.bells = v.into_iter().map(|v| bell_event(&mut s, v)).collect();
-            r.bells = s.bells.as_ptr();
-            r.bells_len = s.bells.len();
+            (r.bells, r.bells_len) = array(&s.bells);
         }
         OperationResult::Snapshot(v) => {
             r.snapshot = match v {

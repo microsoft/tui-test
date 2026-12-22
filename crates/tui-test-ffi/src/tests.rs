@@ -377,7 +377,26 @@ fn output_buffers_preserve_nuls_unicode_and_absence() {
     unsafe { tui_result_free(result) };
     let result = output::operation(OperationResult::Title(Some(String::new())));
     assert!(!unsafe { (*result).text.data.is_null() });
+    assert_ne!(unsafe { (*result).text.data }, std::ptr::dangling());
     assert_eq!(unsafe { (*result).text.len }, 0);
+    unsafe { tui_result_free(result) };
+}
+#[test]
+fn empty_output_arrays_use_null_pointers() {
+    let result = output::operation(OperationResult::Cells(vec![]));
+    assert!(unsafe { (*result).cells.is_null() });
+    assert_eq!(unsafe { (*result).cells_len }, 0);
+    unsafe { tui_result_free(result) };
+
+    let result = output::operation(OperationResult::Matches(vec![TextMatch {
+        text: String::new(),
+        start: TextPosition { row: 0, column: 0 },
+        end: TextPosition { row: 0, column: 0 },
+        spans: vec![],
+    }]));
+    let matches = unsafe { input::slice((*result).matches, (*result).matches_len).unwrap() };
+    assert!(matches[0].spans.is_null());
+    assert_eq!(matches[0].spans_len, 0);
     unsafe { tui_result_free(result) };
 }
 #[test]
