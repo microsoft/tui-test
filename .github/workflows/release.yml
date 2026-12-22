@@ -42,11 +42,48 @@ jobs:
           fi
           echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check for changes since the last published nightly
+        id: changes
         if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The release tag points to the bundled Go commit, whose parent is
+          # the version-stamp commit and whose grandparent is the source on main.
+          previous=$(gh api graphql -F owner="$GITHUB_REPOSITORY_OWNER" -F repo="${GITHUB_REPOSITORY#*/}" -f query='
+            query($owner: String!, $repo: String!) {
+              repository(owner: $owner, name: $repo) {
+                release(tagName: "nightly") {
+                  isDraft
+                  tagCommit { parents(first: 1) { nodes { parents(first: 1) { nodes { oid } } } } }
+                }
+              }
+            }' --jq '
+            .data.repository.release |
+            if . == null or .isDraft then "none" else .tagCommit.parents.nodes[0].parents.nodes[0].oid end
+          ')
+          if [[ "$previous" != none ]]; then
+            [[ "$previous" =~ ^[0-9a-f]{40}$ ]] || { echo "Cannot resolve the published nightly source" >&2; exit 1; }
+            if [[ "$previous" == "$GITHUB_SHA" ]]; then
+              echo "Skipping nightly: $GITHUB_SHA is already published." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$previous...$GITHUB_SHA?per_page=1" --jq .status)
+            case "$status" in
+              ahead|diverged) ;;
+              behind|identical)
+                echo "Skipping nightly: $GITHUB_SHA adds no commits since $previous." >> "$GITHUB_STEP_SUMMARY"
+                exit 0 ;;
+              *) echo "Unexpected commit comparison: $status" >&2; exit 1 ;;
+            esac
+          fi
+          echo "build=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.changes.outputs.build == 'true'
 
       - name: Tag the versioned nightly source
-        if: github.event_name == 'schedule'
+        if: steps.changes.outputs.build == 'true'
         id: nightly
         run: |
           version="$(node .github/scripts/release/stamp-nightly.mjs "$GITHUB_RUN_NUMBER")"
@@ -71,6 +108,7 @@ jobs:
 
   verify:
     needs: prepare
+    if: needs.prepare.outputs.tag != ''
     runs-on: ubuntu-latest
     env: &release-env
       RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
