@@ -12,6 +12,8 @@
 
 ## Installation
 
+The [latest nightly build](https://github.com/microsoft/tui-test/releases/tag/nightly) includes CLI downloads and install commands for the libraries.
+
 ### CLI
 
 macOS and Linux:
