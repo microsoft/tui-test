@@ -1,6 +1,6 @@
 {
   "name": "@microsoft/tui-test",
-  "version": "0.1.2",
+  "version": "0.1.3-nightly.27",
   "description": "Node bindings for the tui_test terminal engine",
   "type": "module",
   "exports": {
