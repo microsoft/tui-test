@@ -969,6 +969,35 @@ macro_rules! emulator_conformance_tests {
             );
         }
 
+        /// A joined emoji renders as one glyph two columns wide, not one
+        /// column per code point. A backend that measured per character put
+        /// the sequence in eight columns, so the row came out six columns
+        /// short of the frame drawn around it.
+        #[test]
+        fn conformance_emoji_sequence_occupies_two_columns() {
+            let mut e = conformance_emu(14, 2, 100);
+            let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}\u{200d}\u{1f466}";
+            e.process(format!("{family}ab").as_bytes());
+            let rows = e.viewable_rows();
+            assert_eq!(rows[0][0].ch, family, "the whole sequence is one grapheme");
+            assert_eq!(
+                rows[0][1].ch,
+                $crate::terminal::cell::CONTINUATION,
+                "and spans two columns"
+            );
+            assert_eq!(rows[0][2].ch, "a", "text after it starts at column 2");
+            assert_eq!(rows[0][3].ch, "b");
+            let frame = $crate::assert::snapshot::serialize(&rows, 14, false, None);
+            let widths: Vec<usize> = frame
+                .lines()
+                .map($crate::terminal::cell::display_width)
+                .collect();
+            assert!(
+                widths.iter().all(|w| *w == 16),
+                "every line is the frame width: {widths:?}\n{frame}"
+            );
+        }
+
         /// The whole grid after text wraps over several rows, wide char
         /// included. Pinning every row at once catches the off-by-one column
         /// errors a per-cell assertion reads past: here the wide char fits

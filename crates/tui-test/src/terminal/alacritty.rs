@@ -24,7 +24,7 @@ use compact_str::{CompactString, ToCompactString};
 use crate::event::BellTracker;
 use crate::profile::{xterm_color, ColorSlot, Profile, Rgb};
 use crate::terminal::cell::{
-    Attrs, Color, EmuCell, Hyperlink, LinkCache, UnderlineStyle, CONTINUATION,
+    normalize_row, Attrs, Color, EmuCell, Hyperlink, LinkCache, UnderlineStyle, CONTINUATION,
 };
 use crate::terminal::emu::{
     Clipboard, ClipboardType, ClipboardValidator, CursorShape, CursorStyle, Emulator, KeyboardMode,
@@ -353,7 +353,7 @@ impl AlacrittyEmu {
                 let cell = &grid[Line(line)][Column(col)];
                 row.push(cell_from_alac(cell, &mut links));
             }
-            out.push(row);
+            out.push(normalize_row(&row, self.cols as usize));
         }
         out
     }

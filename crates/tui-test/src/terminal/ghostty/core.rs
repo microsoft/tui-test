@@ -27,7 +27,7 @@ use crate::event::BellTracker;
 use crate::input::keys::{KeyEventKind, KeyPress, Mods};
 use crate::profile::{xterm_color, ColorSlot, Profile, Rgb};
 use crate::terminal::cell::{
-    Attrs, Color, EmuCell, Hyperlink, LinkCache, UnderlineStyle, CONTINUATION,
+    normalize_row, Attrs, Color, EmuCell, Hyperlink, LinkCache, UnderlineStyle, CONTINUATION,
 };
 use crate::terminal::emu::{
     Clipboard, ClipboardType, ColorTable, CursorShape, CursorStyle, KeyboardMode, TerminalMode,
@@ -624,6 +624,10 @@ impl GhosttyCore {
             ));
         }
 
+        let output = output
+            .into_iter()
+            .map(|row| normalize_row(&row, cols as usize))
+            .collect();
         Ok(Frame {
             rows: output,
             cursor,
@@ -660,7 +664,7 @@ impl GhosttyCore {
                     .context("reading scrollback cell")?;
                 row.push(cell_from_grid(&grid, &mut links)?);
             }
-            output.push(row);
+            output.push(normalize_row(&row, cols as usize));
         }
         output.extend(self.active_rows()?);
         Ok(output)
@@ -682,7 +686,7 @@ impl GhosttyCore {
                     .context("reading active screen cell")?;
                 row.push(cell_from_grid(&grid, &mut links)?);
             }
-            output.push(row);
+            output.push(normalize_row(&row, cols as usize));
         }
         Ok(output)
     }
