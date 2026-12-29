@@ -18,7 +18,7 @@ use rio_vt::performer::handler::Processor;
 use crate::event::BellTracker;
 use crate::profile::{xterm_color, ColorSlot, Profile, Rgb};
 use crate::terminal::cell::{
-    Attrs, Color, EmuCell, Hyperlink, LinkCache, UnderlineStyle, CONTINUATION,
+    normalize_row, Attrs, Color, EmuCell, Hyperlink, LinkCache, UnderlineStyle, CONTINUATION,
 };
 use crate::terminal::emu::{
     Clipboard, ClipboardType, ClipboardValidator, CursorShape, CursorStyle, Emulator, KeyboardMode,
@@ -312,7 +312,7 @@ impl RioEmu {
                 let square = source.inner.get(col).copied().unwrap_or_default();
                 row.push(cell_from_rio(square, styles, extras, &mut links));
             }
-            output.push(row);
+            output.push(normalize_row(&row, self.cols as usize));
         }
         output
     }

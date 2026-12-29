@@ -8,7 +8,7 @@
 use bitflags::bitflags;
 use compact_str::CompactString;
 use std::sync::Arc;
-use unicode_width::UnicodeWidthStr;
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 /// The 16 themeable palette slots (ANSI 0-15).
 ///
@@ -318,6 +318,74 @@ pub fn rows_to_strings(rows: &[Vec<EmuCell>]) -> Vec<String> {
         .collect()
 }
 
+fn joins_sequence(prev: char, next: char) -> bool {
+    let regional = |c: char| ('\u{1f1e6}'..='\u{1f1ff}').contains(&c);
+    prev == '\u{200d}'
+        || next == '\u{200d}'
+        || next == '\u{fe0e}'
+        || next == '\u{fe0f}'
+        || next == '\u{20e3}'
+        || next.width() == Some(0)
+        || ('\u{1f3fb}'..='\u{1f3ff}').contains(&next)
+        || (regional(prev) && regional(next))
+}
+
+/// Regroup one row's cells so each rendered sequence spans its true columns.
+///
+/// Some backends measure a grapheme one code point at a time, so a joined
+/// emoji lands in a cell and a continuation per code point: the family emoji
+/// takes eight columns where a terminal draws two. The glyphs still read
+/// correctly, but the row is narrower than the grid and any text printed
+/// after it sits in the wrong column. Rebuilding the row from its text keeps
+/// every backend on the same column model.
+pub fn normalize_row(row: &[EmuCell], cols: usize) -> Vec<EmuCell> {
+    let mut text = String::new();
+    let mut owners = Vec::new();
+    for (index, cell) in row.iter().enumerate() {
+        for _ in cell.ch.chars() {
+            owners.push(index);
+        }
+        text.push_str(&cell.ch);
+    }
+
+    let mut clusters: Vec<(usize, String)> = Vec::new();
+    for (char_index, ch) in text.chars().enumerate() {
+        let joins = clusters.last().is_some_and(|(_, cluster)| {
+            cluster
+                .chars()
+                .last()
+                .is_some_and(|prev| joins_sequence(prev, ch))
+        });
+        if joins {
+            clusters.last_mut().expect("a cluster to extend").1.push(ch);
+        } else {
+            clusters.push((owners[char_index], ch.to_string()));
+        }
+    }
+
+    let mut out = Vec::with_capacity(cols);
+    for (owner, cluster) in clusters {
+        let width = display_width(&cluster).max(1);
+        if out.len() + width > cols {
+            break;
+        }
+        let base = &row[owner];
+        let mut cell = base.clone();
+        cell.ch = cluster.into();
+        out.push(cell);
+        for _ in 1..width {
+            out.push(EmuCell {
+                ch: CompactString::const_new(CONTINUATION),
+                ..base.clone()
+            });
+        }
+    }
+    while out.len() < cols {
+        out.push(EmuCell::blank());
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -351,6 +419,47 @@ mod tests {
     fn blank_is_a_space_not_a_continuation() {
         assert_eq!(EmuCell::blank().ch, " ");
         assert_ne!(EmuCell::blank().ch, CONTINUATION);
+    }
+
+    /// A backend that measures one code point at a time lays a joined sequence
+    /// out over more columns than a terminal draws it in. Regrouping the row
+    /// puts the whole sequence in the columns it renders in and moves the text
+    /// after it back beside it.
+    #[test]
+    fn a_sequence_is_regrouped_into_the_columns_it_renders_in() {
+        fn per_char_row(text: &str, cols: usize) -> Vec<EmuCell> {
+            let mut row = Vec::new();
+            for ch in text.chars() {
+                row.push(cell(&ch.to_string()));
+                if ch.width() == Some(2) {
+                    row.push(cell(CONTINUATION));
+                }
+            }
+            while row.len() < cols {
+                row.push(EmuCell::blank());
+            }
+            row.truncate(cols);
+            row
+        }
+
+        for (name, sequence) in [
+            (
+                "family",
+                "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}\u{200d}\u{1f466}",
+            ),
+            ("skin tone", "\u{1f44d}\u{1f3fd}"),
+            ("keycap", "1\u{fe0f}\u{20e3}"),
+            ("heart", "\u{2764}\u{fe0f}"),
+        ] {
+            let source = per_char_row(&format!("{sequence}ab"), 14);
+            let row = normalize_row(&source, 14);
+            assert_eq!(row[0].ch, sequence, "{name} stays one grapheme");
+            assert_eq!(row[1].ch, CONTINUATION, "{name} spans two columns");
+            assert_eq!(row[2].ch, "a", "{name} puts the next char at column 2");
+            assert_eq!(row[3].ch, "b", "{name} keeps columns contiguous");
+            assert!(row[4..].iter().all(|c| c.ch == " "), "{name} pads the row");
+            assert_eq!(rows_to_strings(&[row.clone()])[0].width(), 14);
+        }
     }
 }
 

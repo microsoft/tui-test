@@ -28,7 +28,9 @@ use rquickjs::{Context, Ctx, Function, Object, Runtime};
 
 use crate::event::BellTracker;
 use crate::profile::{ColorSlot, Profile, Rgb};
-use crate::terminal::cell::{Attrs, Color, EmuCell, Hyperlink, UnderlineStyle, CONTINUATION};
+use crate::terminal::cell::{
+    normalize_row, Attrs, Color, EmuCell, Hyperlink, UnderlineStyle, CONTINUATION,
+};
 use crate::terminal::emu::{
     Clipboard, ClipboardType, ClipboardValidator, ColorTable, CursorShape, CursorStyle, Emulator,
     TerminalMode,
@@ -450,7 +452,8 @@ fn decode_into(
         });
 
         if row.len() == cols {
-            out.push(std::mem::replace(&mut row, Vec::with_capacity(cols)));
+            let completed = std::mem::replace(&mut row, Vec::with_capacity(cols));
+            out.push(normalize_row(&completed, cols));
         }
     }
 }
